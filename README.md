@@ -1,4 +1,10 @@
-# QuickGitNEXT
+# QuickGitNEXT (Desktop)
+
+> **Split repository** — this tree contains only the **native desktop** app (Linux / Windows / macOS via Compose Multiplatform), plus shared modules (`git-core`, `chrome-shell`, `shared-data`, `shared-markdown-ui`).
+>
+> Android / Wear live in a separate repository.
+
+---
 
 A **GitHub Desktop–style git client** for Android (phones, tablets, Chromebooks / Googlebook OS) and **native Linux/Windows/macOS desktop**.
 
