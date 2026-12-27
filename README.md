@@ -1,81 +1,72 @@
-# QuickGitRust
+# QuickGit-NEXT
 
-Native **graphical** Git client written in Rust — rewrite track of QuickGit / QuickGit-NEXT.
+A hybrid repository management and Git client workspace containing two desktop implementations—**Kotlin (Compose Multiplatform / JVM Desktop)** and **Rust (`egui`)**—alongside shared packaging, CI/CD, and documentation assets.
 
-## Features (v0.3 GUI)
+- **Archive / Tag:** `QuickGit-NEXT_Desktop-v3.2.0-0-g4dc4ea7`
+- **Repository Layout:** Dual-stack monorepo (`chrome-shell`, `desktop`, `git-core`, `shared-data`, `shared-markdown-ui` + `src`, `tests`, `packaging`, `wix`)
 
-| Area | GUI | CLI |
-|------|-----|-----|
-| Open / recent repos / multi-tab | Yes | Yes |
-| Status + stage / unstage + commit | Yes | Yes |
-| Branches create / checkout | Yes | Yes |
-| Log / history | Yes | Yes |
-| **Click commit → view code changes & diff** | Yes | — |
-| **Revert commit from History** | Yes | — |
-| **Cherry-pick commit from History** | Yes | — |
-| Diff (workdir + per-commit) | Yes | Yes |
-| Remotes + fetch / pull / push | Yes | Yes |
-| **Add remote (fork) + pull from fork** | Yes | — |
-| Tags | Yes | Yes |
-| Stash list / push | Yes | Yes |
-| Clone / init | Yes | Yes |
-| In-repo file manager + editor | Yes | — |
-| Wiki pages (local wiki clone) | Yes | — |
-| Dark / light + layout prefs | Yes | Yes |
-| Switchable Rust Mode / Chromebook Mode layouts | Yes | — |
-| Git identity (name / email) | Yes | — |
-| GitHub login (PAT) | Yes | — |
-| Browse personal / org repos + clone | Yes | — |
-| GitHub profile (repos / followers) | Yes | — |
-| Hosted Issues (list / create / comment / close) | Yes | — |
-| Hosted Pull Requests (list / create) | Yes | — |
-| Hosted Actions (list / dispatch / live watch) | Yes | — |
-| **Cancel workflow run** | Yes | — |
-| **Restart workflow run (full / failed jobs)** | Yes | — |
-| Hosted Releases (list / create / download) | Yes | — |
-| Git LFS (track / pull / push / install) | Yes | — |
-| App activity log (exportable) | Yes | — |
-| Themes / NamedPalettes | Planned | — |
-| Chromebook-style browser shell (egui port) | Yes | — |
+---
 
-## UI modes
+## Architecture Overview
 
-The GUI includes two layouts, switchable immediately from **Settings → Layout**:
+| Layer | Kotlin Desktop Edition | Rust (`egui`) Edition |
+| :--- | :--- | :--- |
+| **Entry Points** | `desktop/src/jvmMain/kotlin/QuickGitNEXT.kt`, `Main.kt` | `src/main.rs`, `src/lib.rs` |
+| **UI & Styling** | `chrome-shell`, `desktop/.../ui/`, `shared-markdown-ui` | `src/ui/app.rs`, `chrome_icons.rs`, `chromebook_shell.rs`, `theme.rs` |
+| **Core Git & LFS** | `git-core`, `desktop/.../data/DesktopRepoManager.kt`, `LfsSupport.kt` | `src/git/repo.rs`, `src/git/lfs.rs`, `src/features/*` |
+| **Provider Integrations** | `shared-data` (GitHub, GitLab, Gerrit) + `desktop/.../data/*Api.kt` | `src/github.rs` |
+| **Build & Packaging** | Gradle (`build.gradle.kts`, `settings.gradle.kts`, `release-desktop.yml`) | Cargo (`Cargo.toml`, `rust.yml`, `package.yml`, AppImage, WiX) |
 
-- **Rust Mode** keeps the original left navigation sidebar and repository tab strip.
-- **Chromebook Mode** uses a browser-style title bar with repository tabs, a Home control, and a menu for app destinations or repository sections.
+---
 
-The selected layout is saved in the `chromebook_mode` field in the QuickGitRust `prefs.json` file. Existing preference files without this field continue to use Rust Mode. Both layouts share the same panels and Git operations.
+## 1. Kotlin Edition (Compose / JVM Desktop)
 
-## Run
+### Modules
+- **`chrome-shell`**: Reusable cross-module UI chrome, buttons (`ChromeButtons.kt`, `MaterialButtons.kt`, `ClassicA11Components.kt`), Chromebook shell (`ChromebookShell.kt`), floating nav (`NextFloatingNavBar.kt`), syntax highlighting (`SyntaxHighlight.kt`), and palettes (`ExtraPalettes.kt`, `NamedPalettes.kt`, `SharedThemePicker.kt`).
+- **`desktop`**: JVM desktop application (`QuickGitDesktopApp.kt`, `Main.kt`), repository/credential/update managers, Markdown preview, desktop themes, and Debian packaging helpers (`fix-deb-scripts.sh`).
+- **`git-core`**: Cancellable I/O (`CancellableIo.kt`), Git core models (`GitCoreModels.kt`), repository fingerprinting (`RepoFingerprintUtil.kt`), and status snapshot caching (`StatusSnapshotCache.kt`).
+- **`shared-data`**: Multi-provider API clients and models for GitHub, GitLab, and Gerrit, LFS support, shared logging, and Markdown utilities.
+- **`shared-markdown-ui`**: Shared Markdown rendering component (`MarkdownView.kt`).
 
-```bash
-cargo run --release          # opens the GUI
-cargo run --release -- about # CLI still available
-cargo run --release -- status .
-```
+### Feature Set
+- **Repository & Git Operations:** Local repository management (`DesktopRepoManager.kt`), cancellable I/O, repo fingerprinting, and cached status snapshots.
+- **Git LFS Support:** Dedicated LFS integration (`LfsSupport.kt` in both `shared-data` and `desktop`).
+- **Multi-Provider Integrations:**
+  - **GitHub:** Issues, pull requests, releases, and workflows (`GitHubApi.kt` + models).
+  - **GitLab:** API client and models (`GitLabApi.kt` + `GitLabModels.kt`).
+  - **Gerrit:** Account management (`GerritAccountManager.kt`), API client, and models.
+- **Accounts, Security & Updates:** Credential storage (`DesktopCredentialStore.kt`), UI/appearance preferences, application logging (`AppLog.kt`), and desktop update management (`DesktopAppUpdateManager.kt`).
+- **UI, Themes & Docs:** Chromebook-inspired shell, named/extra color palettes, syntax highlighting, and live Markdown preview.
 
-Desktop entry launches the **GUI** (`Terminal=false`).
+---
 
-## Build / package
+## 2. Rust Edition (`egui`)
 
-See `.github/workflows/rust.yml` and `package.yml` for CI (`.deb`, `.rpm`, `.AppImage`, `.msi`).
+### Modules
+- **`src/features/`**: Modular feature stubs/helpers for `branches`, `clone`, `commit`, `diff`, `history`, `remote`, `stash`, `status`, and `tags`.
+- **`src/git/`**: Repository operations (`repo.rs`) and LFS handling (`lfs.rs`).
+- **`src/ui/`**: Main application state/rendering (`app.rs`), chrome icons (`chrome_icons.rs`), Chromebook shell (`chromebook_shell.rs`), and theming (`theme.rs`).
+- **`src/` root**: Provider integration (`github.rs`), preferences (`prefs.rs`), library/binary entry points.
+- **`tests/`**: Smoke test suite (`smoke.rs`).
 
-## License
+### Feature Set
+- **Repository & Git Workflows:** Branch, clone, commit, diff, history, remote, stash, status, and tag feature modules backed by `git/repo.rs`.
+- **Git LFS Support:** Native/integrated LFS handling in `src/git/lfs.rs` (plus bundled vendor/script support under `packaging/` and `scripts/`).
+- **GitHub Integration:** Dedicated GitHub client/logic in `src/github.rs`.
+- **UI & Shell:** Immediate-mode `egui` interface with custom chrome icons, Chromebook shell layout, theme support, and persisted preferences (`prefs.rs`).
+- **Cross-Platform Packaging:** Scripts and manifests for AppImage (`scripts/build-appimage.sh`), Git/LFS bundling (`bundle-git.py`, `fetch-git-lfs.sh`), Linux desktop entries, and Windows MSI installers (`wix/main.wxs`).
 
-MIT
+---
 
-## Manual version + release tag
+## Shared Automation & Packaging
 
-**Package and Release** workflow:
+- **GitHub Actions Workflows:** `rust.yml`, `package.yml`, and `release-desktop.yml`.
+- **Scripts:** `ci-run.sh`, `build-appimage.sh`, `bundle-git.py`, `fetch-git-lfs.sh`.
+- **Installers & Icons:** Multi-resolution icons (`16x16` to `512x512`), `.desktop` launcher, and WiX installer sources (`wix/`).
 
-1. Actions → *Package and Release* → *Run workflow*
-2. Set **version** (e.g. `0.3.1` or `v0.3.1`)
-3. Leave **release** checked
+---
 
-CI will:
-- Write that version into `Cargo.toml` (and WiX) for the build
-- Build `.deb` / `.rpm` / `.AppImage` / `.msi`
-- Publish a GitHub Release whose **tag is the version** (`v0.3.1`)
+## Getting Started (High-Level)
 
-Pushing an existing tag `v0.3.1` also builds and releases under that same tag.
+- **Kotlin Desktop:** Build via Gradle from the repository root (`./gradlew` / Gradle tasks configured in `settings.gradle.kts` and `desktop/build.gradle.kts`).
+- **Rust (`egui`) Desktop:** Build and test with Cargo (`cargo build`, `cargo test` using `Cargo.toml` and `tests/smoke.rs`).
