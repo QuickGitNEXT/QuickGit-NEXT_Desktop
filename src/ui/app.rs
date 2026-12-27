@@ -2215,10 +2215,16 @@ impl QuickGitApp {
                                         {
                                             activate = Some(index);
                                         }
-                                        if ui
-                                            .small_button("×")
-                                            .on_hover_text("Close repository tab")
-                                            .clicked()
+                                        if crate::ui::chrome_icons::chrome_icon_button(
+                                            ui,
+                                            crate::ui::chrome_icons::ChromeIcon::Close,
+                                            18.0_f32,
+                                            "Close repository tab",
+                                            false,
+                                            true,
+                                            accent,
+                                        )
+                                        .clicked()
                                         {
                                             close_idx = Some(index);
                                         }
@@ -2236,96 +2242,201 @@ impl QuickGitApp {
             }
             let has_repo = self.repo.is_some();
 
-            if ui
-                .button("＋")
-                .on_hover_text("Open repository in a new tab")
-                .clicked()
-            {
-                self.open_folder_dialog();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0_f32;
 
-            // Home and menu mirror the Kotlin Chromebook shell's right-hand controls.
-            if ui.button("⌂").on_hover_text("Repositories").clicked() {
-                self.panel = Panel::Home;
-            }
-            ui.menu_button("☰", |ui| {
-                let in_repository = has_repo
-                    && matches!(
-                        self.panel,
-                        Panel::Status
-                            | Panel::Branches
-                            | Panel::History
-                            | Panel::Remotes
-                            | Panel::Files
-                            | Panel::Issues
-                            | Panel::Pulls
-                            | Panel::Actions
-                            | Panel::Releases
-                            | Panel::Wiki
+                // 1. Rightmost: Chrome hamburger menu button.
+                let menu_btn = ui.add(
+                    egui::Button::new("")
+                        .frame(false)
+                        .min_size(egui::vec2(28.0_f32, 28.0_f32)),
+                );
+                let menu_rect = menu_btn.rect;
+                if ui.is_rect_visible(menu_rect) {
+                    let color = if menu_btn.hovered() || menu_btn.has_focus() {
+                        accent
+                    } else {
+                        ui.visuals().text_color()
+                    };
+                    crate::ui::chrome_icons::paint_chrome_icon(
+                        ui.painter(),
+                        menu_rect.shrink(6.0_f32),
+                        crate::ui::chrome_icons::ChromeIcon::Menu,
+                        color,
                     );
+                }
+                let menu_resp = menu_btn.on_hover_text("Menu");
+                let menu_id = ui.make_persistent_id("chromebook_menu_popup");
+                if menu_resp.clicked() {
+                    ui.memory_mut(|mem| mem.toggle_popup(menu_id));
+                }
+                if ui.memory(|mem| mem.is_popup_open(menu_id)) {
+                    let menu_width = 188.0_f32;
+                    let screen_rect = ui.ctx().screen_rect();
+                    let right_x = menu_rect.right().min(screen_rect.right() - 8.0_f32);
+                    let left_x = (right_x - menu_width).max(screen_rect.left() + 8.0_f32);
+                    let popup_pos = egui::pos2(left_x, menu_rect.bottom() + 4.0_f32);
+                    let area_resp = egui::Area::new(menu_id)
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(popup_pos)
+                        .constrain_to(screen_rect.shrink(4.0_f32))
+                        .show(ui.ctx(), |ui| {
+                            egui::Frame::popup(ui.style())
+                                .inner_margin(egui::Margin::symmetric(8.0_f32, 6.0_f32))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(menu_width - 16.0_f32);
+                                    ui.with_layout(
+                                        egui::Layout::top_down_justified(egui::Align::LEFT),
+                                        |ui| {
+                                            let in_repository = has_repo
+                                                && matches!(
+                                                    self.panel,
+                                                    Panel::Status
+                                                        | Panel::Branches
+                                                        | Panel::History
+                                                        | Panel::Remotes
+                                                        | Panel::Files
+                                                        | Panel::Issues
+                                                        | Panel::Pulls
+                                                        | Panel::Actions
+                                                        | Panel::Releases
+                                                        | Panel::Wiki
+                                                );
 
-                if in_repository {
-                    ui.label(egui::RichText::new("REPOSITORY").small().strong());
-                    ui.separator();
-                    for (label, panel) in [
-                        ("Changes", Panel::Status),
-                        ("Files", Panel::Files),
-                        ("Branches", Panel::Branches),
-                        ("History", Panel::History),
-                        ("Remotes", Panel::Remotes),
-                        ("Issues", Panel::Issues),
-                        ("Pull requests", Panel::Pulls),
-                        ("Actions", Panel::Actions),
-                        ("Releases", Panel::Releases),
-                        ("Wiki", Panel::Wiki),
-                    ] {
-                        if ui.selectable_label(self.panel == panel, label).clicked() {
-                            self.panel = panel;
-                            self.ensure_panel_data(panel);
-                            ui.close_menu();
-                        }
+                                            if in_repository {
+                                                ui.label(
+                                                    egui::RichText::new("REPOSITORY")
+                                                        .small()
+                                                        .strong(),
+                                                );
+                                                ui.separator();
+                                                for (label, panel) in [
+                                                    ("Changes", Panel::Status),
+                                                    ("Files", Panel::Files),
+                                                    ("Branches", Panel::Branches),
+                                                    ("History", Panel::History),
+                                                    ("Remotes", Panel::Remotes),
+                                                    ("Issues", Panel::Issues),
+                                                    ("Pull requests", Panel::Pulls),
+                                                    ("Actions", Panel::Actions),
+                                                    ("Releases", Panel::Releases),
+                                                    ("Wiki", Panel::Wiki),
+                                                ] {
+                                                    let btn = ui.add(
+                                                        egui::Button::new(label)
+                                                            .selected(self.panel == panel)
+                                                            .truncate(),
+                                                    );
+                                                    if btn.clicked() {
+                                                        self.panel = panel;
+                                                        self.ensure_panel_data(panel);
+                                                        ui.memory_mut(|mem| mem.close_popup());
+                                                    }
+                                                }
+                                            } else {
+                                                ui.label(
+                                                    egui::RichText::new("APP").small().strong(),
+                                                );
+                                                ui.separator();
+                                                for (label, panel) in [
+                                                    ("Repositories", Panel::Home),
+                                                    ("Clone repository", Panel::Clone),
+                                                    ("Browse GitHub", Panel::Browse),
+                                                    ("Credentials", Panel::Credentials),
+                                                    ("Profile", Panel::Profile),
+                                                    ("Settings", Panel::Settings),
+                                                    ("App log", Panel::AppLog),
+                                                ] {
+                                                    let btn = ui.add(
+                                                        egui::Button::new(label)
+                                                            .selected(self.panel == panel)
+                                                            .truncate(),
+                                                    );
+                                                    if btn.clicked() {
+                                                        self.panel = panel;
+                                                        self.ensure_panel_data(panel);
+                                                        ui.memory_mut(|mem| mem.close_popup());
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    );
+                                });
+                        });
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        ui.memory_mut(|mem| mem.close_popup());
                     }
-                } else {
-                    ui.label(egui::RichText::new("APP").small().strong());
-                    ui.separator();
-                    for (label, panel) in [
-                        ("Repositories", Panel::Home),
-                        ("Clone repository", Panel::Clone),
-                        ("Browse GitHub", Panel::Browse),
-                        ("Credentials", Panel::Credentials),
-                        ("Profile", Panel::Profile),
-                        ("Settings", Panel::Settings),
-                        ("App log", Panel::AppLog),
-                    ] {
-                        if ui.selectable_label(self.panel == panel, label).clicked() {
-                            self.panel = panel;
-                            self.ensure_panel_data(panel);
-                            ui.close_menu();
-                        }
+                    if ui.input(|i| i.pointer.any_click())
+                        && !area_resp
+                            .response
+                            .rect
+                            .contains(ui.input(|i| i.pointer.interact_pos().unwrap_or_default()))
+                        && !menu_resp.clicked()
+                    {
+                        ui.memory_mut(|mem| mem.close_popup());
                     }
                 }
-            });
 
-            if has_repo
-                && ui
-                    .button("↻")
-                    .on_hover_text("Refresh current view")
+                // 2. Left of hamburger: Repositories (Home) button.
+                if crate::ui::chrome_icons::chrome_icon_button(
+                    ui,
+                    crate::ui::chrome_icons::ChromeIcon::Home,
+                    28.0_f32,
+                    "Repositories",
+                    self.panel == Panel::Home,
+                    true,
+                    accent,
+                )
+                .clicked()
+                {
+                    self.panel = Panel::Home;
+                }
+
+                // 3. Left of Repositories: Refresh button.
+                if has_repo
+                    && crate::ui::chrome_icons::chrome_icon_button(
+                        ui,
+                        crate::ui::chrome_icons::ChromeIcon::Refresh,
+                        28.0_f32,
+                        "Refresh repository",
+                        false,
+                        true,
+                        accent,
+                    )
                     .clicked()
-            {
-                self.refresh_current_panel();
-            }
+                {
+                    self.refresh_current_panel();
+                }
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // 4. Left of Refresh: Signed-in account label.
                 let auth_label = if self.prefs.is_github_logged_in() {
                     self.prefs.github_username.as_deref().unwrap_or("GitHub")
                 } else {
                     "Not signed in"
                 };
-                ui.label(
-                    egui::RichText::new(auth_label)
-                        .size(11.5)
-                        .color(Self::muted_color(dark)),
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(auth_label)
+                            .size(11.5)
+                            .color(Self::muted_color(dark)),
+                    )
+                    .truncate(),
                 );
+
+                // 5. Left of signed-in account: New repository tab (+) button.
+                if crate::ui::chrome_icons::chrome_icon_button(
+                    ui,
+                    crate::ui::chrome_icons::ChromeIcon::Plus,
+                    28.0_f32,
+                    "Open repository in a new tab",
+                    false,
+                    true,
+                    accent,
+                )
+                .clicked()
+                {
+                    self.open_folder_dialog();
+                }
             });
         });
     }
@@ -2336,6 +2447,7 @@ impl QuickGitApp {
         match self.panel {
             Panel::Status => {
                 self.refresh_status();
+                self.refresh_diff();
                 self.refresh_stash();
             }
             Panel::Branches => self.refresh_branches(),
@@ -3697,11 +3809,6 @@ impl QuickGitApp {
                             Ok(format!("Force-pushed to {remote_name}.{lfs_note}"))
                         },
                     );
-                }
-                ui.separator();
-                ui.separator();
-                if ui.button("Refresh").clicked() {
-                    self.refresh_after_worktree_change();
                 }
             });
         });
