@@ -3081,7 +3081,7 @@ impl QuickGitApp {
                     }
                     _ => {
                         // Repo keyword: fall through to Browse with filter.
-                        self.browse_filter = q;
+                        self.browse_filter = q.clone();
                         self.panel = Panel::Browse;
                         self.set_status("Filtered Browse by search query.");
                     }
