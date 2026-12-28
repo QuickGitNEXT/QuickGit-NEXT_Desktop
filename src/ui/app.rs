@@ -8008,8 +8008,25 @@ impl QuickGitApp {
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if Self::primary_button(ui, "Download").clicked() {
-                                                if let Some(url) = &a.browser_download_url {
-                                                    let _ = open::that(url);
+                                                let dest = Prefs::download_path(&a.name);
+                                                let (Some(o), Some(n), Some(client)) = (
+                                                    self.gh_owner.clone(),
+                                                    self.gh_name.clone(),
+                                                    self.github_client(),
+                                                ) else {
+                                                    self.set_error(
+                                                        "GitHub login required to download assets.",
+                                                    );
+                                                    return;
+                                                };
+                                                match client
+                                                    .download_release_asset(&o, &n, a.id, &dest)
+                                                {
+                                                    Ok(()) => self.set_status(format!(
+                                                        "Downloaded {}",
+                                                        dest.display()
+                                                    )),
+                                                    Err(e) => self.set_error(e.to_string()),
                                                 }
                                             }
                                         },
@@ -8023,12 +8040,30 @@ impl QuickGitApp {
                     ui.horizontal(|ui| {
                         if let Some(url) = &r.zipball_url {
                             if Self::outline_button(ui, "Source zip").clicked() {
-                                let _ = open::that(url);
+                                let dest = Prefs::download_path(&format!("{}.zip", r.tag_name));
+                                if let Some(client) = self.github_client() {
+                                    match client.download_url_to_file(url, &dest) {
+                                        Ok(()) => self
+                                            .set_status(format!("Downloaded {}", dest.display())),
+                                        Err(e) => self.set_error(e.to_string()),
+                                    }
+                                } else {
+                                    self.set_error("GitHub login required to download source.");
+                                }
                             }
                         }
                         if let Some(url) = &r.tarball_url {
                             if Self::outline_button(ui, "Source tar").clicked() {
-                                let _ = open::that(url);
+                                let dest = Prefs::download_path(&format!("{}.tar.gz", r.tag_name));
+                                if let Some(client) = self.github_client() {
+                                    match client.download_url_to_file(url, &dest) {
+                                        Ok(()) => self
+                                            .set_status(format!("Downloaded {}", dest.display())),
+                                        Err(e) => self.set_error(e.to_string()),
+                                    }
+                                } else {
+                                    self.set_error("GitHub login required to download source.");
+                                }
                             }
                         }
                         if Self::outline_button(ui, "Open on GitHub").clicked() {
