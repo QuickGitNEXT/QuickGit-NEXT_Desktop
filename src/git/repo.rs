@@ -293,7 +293,7 @@ impl OpenRepo {
             .into_blob()
             .map_err(|_| RepoError::Msg(format!("'{path}' is not a file")))?;
         let data = blob.content();
-        if data.iter().any(|&b| b == 0) {
+        if data.contains(&0) {
             return Ok(format!("[binary file · {} bytes]", data.len()));
         }
         let text = String::from_utf8_lossy(data).into_owned();
