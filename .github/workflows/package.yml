@@ -1,18 +1,21 @@
 name: 🚀 Package and Release
 
-# Version is set manually on workflow_dispatch, or taken from a pushed tag v*.
-# The GitHub Release tag is always that version (with a leading "v").
+# Manual only (or optional V*D / v* tag push). Builds the Rust app and publishes a
+# GitHub Release using the same naming as the Kotlin Desktop workflow:
+#   version input:  2.4.9
+#   tag:            V2.4.9D
+#   release title:  QuickGitNEXT 2.4.9 Desktop
+# Release notes list commits since the previous Kotlin/Desktop (V*D) tag.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["V*D", "v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version number (e.g. 0.3.1) — becomes release tag v0.3.1 and Cargo.toml version"
+        description: "Version number (e.g. 3.0.0) — release tag V{version}D, title QuickGitNEXT {version} Desktop"
         required: true
         type: string
-        default: "0.3.0"
       release:
         description: "Create/update the GitHub Release for this version"
         type: boolean
@@ -25,16 +28,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # ---------- Resolve version (single source of truth) ----------
+  # ---------- Resolve version (match Kotlin Desktop naming) ----------
   version:
     name: 🏷️ Set version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.set.outputs.version }}
       tag: ${{ steps.set.outputs.tag }}
+      title: ${{ steps.set.outputs.title }}
       do_release: ${{ steps.set.outputs.do_release }}
+      changelog: ${{ steps.changelog.outputs.changelog }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve version + tag
         id: set
@@ -42,32 +49,89 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            # Tag push: tag is the version (strip leading v for Cargo)
+          if [[ "${GITHUB_REF}" == refs/tags/V*D ]]; then
+            # Tag push in Kotlin style: V2.4.9D
             TAG="${GITHUB_REF#refs/tags/}"
-            VER="${TAG#v}"
+            VER="${TAG#V}"
+            VER="${VER%D}"
+            VER="${VER%d}"
+            DO_RELEASE=true
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            # Legacy v* tag push
+            TAG_IN="${GITHUB_REF#refs/tags/}"
+            VER="${TAG_IN#v}"
+            TAG="V${VER}D"
             DO_RELEASE=true
           else
             # Manual run: version input is required
             VER="${{ github.event.inputs.version }}"
-            VER="${VER#v}"   # allow typing v0.3.0 or 0.3.0
+            # Strip common prefixes people may type
+            VER="${VER#QuickGitNEXT Desktop }"
+            VER="${VER#QuickGitNEXT }"
+            VER="${VER#QuickGitNext }"
+            VER="${VER#v}"
+            VER="${VER#V}"
+            VER="$(echo "$VER" | sed -E 's/[Dd]$//' | tr -d '[:space:]')"
             if [[ -z "${VER}" ]]; then
               echo "version input is empty" >&2
               exit 1
             fi
-            # basic semver-ish check
-            if [[ ! "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].*)?$ ]]; then
-              echo "Invalid version '${VER}' — use like 0.3.0 or 0.3.0-beta.1" >&2
+            if [[ ! "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.]+)?$ ]]; then
+              echo "Invalid version '${VER}' — use like 3.0.0 or 3.0.0-beta.1" >&2
               exit 1
             fi
-            TAG="v${VER}"
+            TAG="V${VER}D"
             DO_RELEASE="${{ github.event.inputs.release }}"
           fi
 
+          TITLE="QuickGitNEXT ${VER} Desktop"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
           echo "do_release=${DO_RELEASE}" >> "$GITHUB_OUTPUT"
-          echo "Using version=${VER} tag=${TAG} do_release=${DO_RELEASE}"
+          echo "Using version=${VER} tag=${TAG} title=${TITLE} do_release=${DO_RELEASE}"
+
+      - name: Changelog since last Kotlin / Desktop release
+        id: changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.set.outputs.tag }}"
+          # Prefer previous V*D (Kotlin Desktop) tag; fall back to any prior tag.
+          PREV="$(git tag -l 'V*D' --sort=-v:refname | grep -v "^${TAG}$" | head -n1 || true)"
+          if [ -z "$PREV" ]; then
+            PREV="$(git tag -l 'D*' --sort=-v:refname | grep -v "^${TAG}$" | head -n1 || true)"
+          fi
+          if [ -z "$PREV" ]; then
+            PREV="$(git tag -l 'v*' --sort=-v:refname | head -n1 || true)"
+          fi
+          {
+            echo "changelog<<CHANGELOG_EOF"
+            echo "## What's changed"
+            echo ""
+            echo "Rust rewrite of QuickGitNEXT Desktop (replaces the previous Kotlin desktop build)."
+            echo ""
+            if [ -n "$PREV" ]; then
+              echo "Commits since last Kotlin/Desktop release \`${PREV}\`:"
+              echo ""
+              LOG="$(git log "${PREV}..HEAD" --pretty=format:'- %s (%h)' --no-merges || true)"
+              if [ -n "$LOG" ]; then
+                echo "$LOG"
+              else
+                echo "_No commits since ${PREV}._"
+              fi
+              echo ""
+              COUNT="$(git rev-list --count "${PREV}..HEAD" --no-merges 2>/dev/null || echo 0)"
+              echo "_${COUNT} commit(s) since ${PREV}_"
+            else
+              echo "First tagged Desktop-style release (no previous V*D / v* tag found)."
+              echo ""
+              git log -30 --pretty=format:'- %s (%h)' --no-merges || true
+              echo ""
+            fi
+            echo "CHANGELOG_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Previous Kotlin/Desktop tag: ${PREV:-none}"
 
   # ---------- Debian .deb ----------
   deb:
@@ -390,14 +454,20 @@ jobs:
           ls -lah release-assets/
           test -n "$(ls -A release-assets)" || { echo "No package files found"; exit 1; }
 
-      - name: Create GitHub Release tagged ${{ needs.version.outputs.tag }}
+      - name: Create GitHub Release ${{ needs.version.outputs.title }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: QuickGitNext ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.title }}
           draft: false
           prerelease: ${{ contains(needs.version.outputs.version, '-') }}
-          generate_release_notes: true
+          generate_release_notes: false
+          body: |
+            ${{ needs.version.outputs.changelog }}
+
+            ---
+            ### Downloads
+            Installers replace the previous Kotlin QuickGitNEXT Desktop build (same product identity).
           fail_on_unmatched_files: true
           files: |
             release-assets/*.deb
