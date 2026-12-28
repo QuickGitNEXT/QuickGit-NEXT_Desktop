@@ -5617,9 +5617,7 @@ impl QuickGitApp {
         }
         if let Some(dir) = tree_nav {
             self.history_tree_dir = dir;
-            if let (Some(repo), Some(sid)) =
-                (self.repo.clone(), self.history_selected_id.clone())
-            {
+            if let (Some(repo), Some(sid)) = (self.repo.clone(), self.history_selected_id.clone()) {
                 let tree_dir = self.history_tree_dir.clone();
                 match HistoryService::list_tree(&repo, &sid, &tree_dir) {
                     Ok(t) => self.history_tree_entries = t,
@@ -5628,9 +5626,7 @@ impl QuickGitApp {
             }
         }
         if let Some(path) = open_file {
-            if let (Some(repo), Some(sid)) =
-                (self.repo.clone(), self.history_selected_id.clone())
-            {
+            if let (Some(repo), Some(sid)) = (self.repo.clone(), self.history_selected_id.clone()) {
                 match HistoryService::read_file(&repo, &sid, &path) {
                     Ok(content) => self.history_file_view = Some((path, content)),
                     Err(e) => self.set_error(e.to_string()),
