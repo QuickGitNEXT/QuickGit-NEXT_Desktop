@@ -203,10 +203,19 @@ struct QuickGitApp {
     clone_url: String,
     clone_dest: String,
     log_limit: usize,
-    /// Selected commit id (full SHA) in History panel for viewing diff / revert / cherry-pick.
+    /// Selected commit id (full SHA) in History panel.
     history_selected_id: Option<String>,
-    /// Diff of the selected commit (not workdir).
-    history_commit_diff: String,
+    /// Branch / remote ref for the history log (`None` = current HEAD).
+    history_log_ref: Option<String>,
+    /// Multi-select for batch cherry-pick.
+    history_cherry_selection: HashSet<String>,
+    /// Paths changed in the selected commit (status, path).
+    history_changes: Vec<(String, String)>,
+    /// Browse tree at selected commit.
+    history_tree_dir: String,
+    history_tree_entries: Vec<(String, bool)>,
+    /// File opened from a past commit: (path, content).
+    history_file_view: Option<(String, String)>,
     /// Form fields for adding a remote (e.g. a fork).
     new_remote_name: String,
     new_remote_url: String,
@@ -346,9 +355,14 @@ impl Default for QuickGitApp {
             release_detail_id: None,
             clone_url: String::new(),
             clone_dest: String::new(),
-            log_limit: 50,
+            log_limit: 100,
             history_selected_id: None,
-            history_commit_diff: String::new(),
+            history_log_ref: None,
+            history_cherry_selection: HashSet::new(),
+            history_changes: Vec::new(),
+            history_tree_dir: String::new(),
+            history_tree_entries: Vec::new(),
+            history_file_view: None,
             new_remote_name: String::new(),
             new_remote_url: String::new(),
             cred_username_input: String::new(),
@@ -612,7 +626,12 @@ impl QuickGitApp {
             ..Default::default()
         });
         self.history_selected_id = None;
-        self.history_commit_diff.clear();
+        self.history_log_ref = None;
+        self.history_cherry_selection.clear();
+        self.history_changes.clear();
+        self.history_tree_dir.clear();
+        self.history_tree_entries.clear();
+        self.history_file_view = None;
     }
 
     /// Persist the currently active tab's session into `tab_sessions`.
@@ -769,12 +788,57 @@ impl QuickGitApp {
         let Some(repo) = self.repo.as_ref() else {
             return;
         };
-        match HistoryService::log(repo, self.log_limit) {
+        let r = self.history_log_ref.as_deref();
+        match HistoryService::log_ref(repo, r, self.log_limit) {
             Ok(c) => {
                 self.commits = c;
                 self.commits_loaded = true;
             }
             Err(e) => self.set_error(e.to_string()),
+        }
+    }
+
+    fn history_identity(&self) -> (Option<String>, Option<String>) {
+        let (pref_name, pref_email) = self.prefs.git_identity();
+        let name_owned = pref_name
+            .map(|s| s.to_string())
+            .or_else(|| self.prefs.github_username.clone());
+        let email_owned = pref_email.map(|s| s.to_string()).or_else(|| {
+            self.prefs
+                .github_username
+                .as_ref()
+                .map(|u| format!("{u}@users.noreply.github.com"))
+        });
+        (name_owned, email_owned)
+    }
+
+    fn history_open_commit(&mut self, id: String) {
+        if self.history_selected_id.as_deref() == Some(id.as_str()) {
+            self.history_selected_id = None;
+            self.history_changes.clear();
+            self.history_tree_dir.clear();
+            self.history_tree_entries.clear();
+            self.history_file_view = None;
+            return;
+        }
+        self.history_selected_id = Some(id.clone());
+        self.history_tree_dir.clear();
+        self.history_file_view = None;
+        if let Some(repo) = self.repo.as_ref() {
+            match HistoryService::list_changes(repo, &id) {
+                Ok(c) => self.history_changes = c,
+                Err(e) => {
+                    self.history_changes.clear();
+                    self.set_error(e.to_string());
+                }
+            }
+            match HistoryService::list_tree(repo, &id, "") {
+                Ok(t) => self.history_tree_entries = t,
+                Err(e) => {
+                    self.history_tree_entries.clear();
+                    self.set_error(e.to_string());
+                }
+            }
         }
     }
 
@@ -5230,205 +5294,390 @@ impl QuickGitApp {
     }
 
     fn ui_history(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "History", self.prefs.dark);
+        let pal = crate::ui::theme::current();
+        if self.prefs.chromebook_mode {
+            ui.label(
+                egui::RichText::new(
+                    "Branch log · cherry-pick, revert, or reset onto the current branch",
+                )
+                .size(12.0)
+                .color(pal.muted),
+            );
+        } else {
+            Self::page_title(ui, "History", self.prefs.dark);
+        }
         if self.repo.is_none() {
-            ui.label("Open a repository to view commit history, inspect past commits, and run revert / cherry-pick.");
+            ui.label("Open a repository to view history, browse past files, and cherry-pick / revert / reset.");
             return;
         }
+        if !self.branches_loaded {
+            self.refresh_branches();
+        }
+        if !self.commits_loaded {
+            self.refresh_log();
+        }
+
         ui.horizontal(|ui| {
             ui.label("Log limit");
             ui.add(egui::DragValue::new(&mut self.log_limit).range(5..=500));
-            if ui.button("↻ Reload log").clicked() {
+            if ui.button("↻ Reload").clicked() {
                 self.refresh_log();
             }
-            if ui.button("↻ Workdir diff").clicked() {
-                self.history_selected_id = None;
-                self.history_commit_diff.clear();
-                self.refresh_diff();
+        });
+        ui.add_space(4.0);
+
+        // Ref chips: current branch + local/remote branches
+        ui.horizontal_wrapped(|ui| {
+            let current = self.history_log_ref.is_none();
+            let resp = if current {
+                Self::chip_selected(ui, "Current branch")
+            } else {
+                Self::chip_outline(ui, "Current branch")
+            };
+            if resp.clicked() {
+                self.history_log_ref = None;
+                self.refresh_log();
+            }
+            for b in self.branches.clone() {
+                let sel = self.history_log_ref.as_deref() == Some(b.name.as_str());
+                let resp = if sel {
+                    Self::chip_selected(ui, &b.name)
+                } else {
+                    Self::chip_outline(ui, &b.name)
+                };
+                if resp.clicked() {
+                    self.history_log_ref = Some(b.name.clone());
+                    self.refresh_log();
+                }
             }
         });
-        ui.separator();
 
-        // Action bar for selected commit
-        let selected = self.history_selected_id.clone();
-        if let Some(ref sid) = selected {
-            let short = if sid.len() > 8 {
-                &sid[..8]
-            } else {
-                sid.as_str()
-            };
+        // Multi cherry-pick bar
+        if !self.history_cherry_selection.is_empty() {
+            ui.add_space(6.0);
+            let n = self.history_cherry_selection.len();
             ui.horizontal(|ui| {
-                ui.label(format!("Selected: {short}"));
-                if ui.button("Show commit changes").clicked() {
-                    if let Some(repo) = self.repo.as_ref() {
-                        match HistoryService::diff_commit(repo, sid) {
-                            Ok(d) => {
-                                self.history_commit_diff = if d.len() > 400_000 {
-                                    let mut t = d[..400_000].to_string();
-                                    t.push_str("\n\n… [diff truncated for performance] …");
-                                    t
-                                } else {
-                                    d
-                                };
-                                self.set_status(format!("Loaded diff for {short}"));
-                            }
-                            Err(e) => self.set_error(e.to_string()),
-                        }
-                    }
+                ui.label(egui::RichText::new(format!("{n} selected")).strong());
+                if ui.button("Clear").clicked() {
+                    self.history_cherry_selection.clear();
                 }
-                if ui
-                    .button("Revert commit")
-                    .on_hover_text("Create a new commit that undoes this change")
-                    .clicked()
-                {
+                if Self::primary_button(ui, &format!("Cherry-pick {n}")).clicked() {
                     if let Some(repo) = self.repo.clone() {
-                        let (pref_name, pref_email) = self.prefs.git_identity();
-                        let name_owned = pref_name
-                            .map(|s| s.to_string())
-                            .or_else(|| self.prefs.github_username.clone());
-                        let email_owned = pref_email.map(|s| s.to_string()).or_else(|| {
-                            self.prefs
-                                .github_username
-                                .as_ref()
-                                .map(|u| format!("{u}@users.noreply.github.com"))
-                        });
-                        match HistoryService::revert(
-                            &repo,
-                            sid,
-                            name_owned.as_deref(),
-                            email_owned.as_deref(),
-                        ) {
-                            Ok(new_id) => {
-                                self.set_status(format!("Reverted {short} → new commit {new_id}"));
-                                self.refresh_log();
-                                self.refresh_after_worktree_change();
-                                self.history_selected_id = None;
-                                self.history_commit_diff.clear();
+                        let (name, email) = self.history_identity();
+                        let ids: Vec<String> =
+                            self.history_cherry_selection.iter().cloned().collect();
+                        let mut ok = 0usize;
+                        let mut err: Option<String> = None;
+                        for id in &ids {
+                            match HistoryService::cherry_pick(
+                                &repo,
+                                id,
+                                name.as_deref(),
+                                email.as_deref(),
+                            ) {
+                                Ok(_) => ok += 1,
+                                Err(e) => {
+                                    err = Some(e.to_string());
+                                    break;
+                                }
                             }
-                            Err(e) => self.set_error(e.to_string()),
                         }
-                    }
-                }
-                if ui
-                    .button("Cherry-pick")
-                    .on_hover_text("Apply this commit onto the current branch")
-                    .clicked()
-                {
-                    if let Some(repo) = self.repo.clone() {
-                        let (pref_name, pref_email) = self.prefs.git_identity();
-                        let name_owned = pref_name
-                            .map(|s| s.to_string())
-                            .or_else(|| self.prefs.github_username.clone());
-                        let email_owned = pref_email.map(|s| s.to_string()).or_else(|| {
-                            self.prefs
-                                .github_username
-                                .as_ref()
-                                .map(|u| format!("{u}@users.noreply.github.com"))
-                        });
-                        match HistoryService::cherry_pick(
-                            &repo,
-                            sid,
-                            name_owned.as_deref(),
-                            email_owned.as_deref(),
-                        ) {
-                            Ok(new_id) => {
-                                self.set_status(format!("Cherry-picked {short} → {new_id}"));
-                                self.refresh_log();
-                                self.refresh_after_worktree_change();
-                                self.history_selected_id = None;
-                                self.history_commit_diff.clear();
-                            }
-                            Err(e) => self.set_error(e.to_string()),
+                        if let Some(e) = err {
+                            self.set_error(format!("Cherry-pick stopped after {ok}: {e}"));
+                        } else {
+                            self.set_status(format!(
+                                "Cherry-picked {ok} commit(s) onto current branch"
+                            ));
                         }
+                        self.history_cherry_selection.clear();
+                        self.history_log_ref = None;
+                        self.refresh_log();
+                        self.refresh_after_worktree_change();
                     }
-                }
-                if ui.small_button("Clear selection").clicked() {
-                    self.history_selected_id = None;
-                    self.history_commit_diff.clear();
                 }
             });
-            ui.separator();
         }
 
-        // Split: commits | diff (commit or workdir)
-        let mut clicked_id: Option<String> = None;
+        ui.add_space(6.0);
+        ui.separator();
+
+        // Layout: commit list | past files / changes (no patch diffs)
+        let mut open_id: Option<String> = None;
+        let mut do_cherry: Option<String> = None;
+        let mut do_revert: Option<String> = None;
+        let mut do_reset: Option<(String, &'static str)> = None;
+        let mut tree_nav: Option<String> = None;
+        let mut open_file: Option<String> = None;
+
         ui.columns(2, |cols| {
             cols[0].heading("Commits");
-            cols[0].label(
-                egui::RichText::new(
-                    "Click a commit to select it, then view changes / revert / cherry-pick.",
-                )
-                .small()
-                .color(Self::muted_color(self.prefs.dark)),
-            );
             egui::ScrollArea::vertical()
-                .id_salt("history_log")
+                .id_salt("history_commits")
+                .auto_shrink([false, false])
                 .show(&mut cols[0], |ui| {
-                    if self.commits.is_empty() {
-                        ui.label("(no commits loaded)");
-                    }
-                    for c in &self.commits {
+                    for c in self.commits.clone() {
+                        let selected = self.history_selected_id.as_deref() == Some(c.id.as_str());
+                        let multi = self.history_cherry_selection.contains(&c.id);
                         let short = if c.id.len() > 8 {
                             &c.id[..8]
                         } else {
                             c.id.as_str()
                         };
-                        let selected = self.history_selected_id.as_deref() == Some(c.id.as_str());
-                        let response = ui.group(|ui| {
-                            let label = format!("{short}  {}", c.summary);
-                            let rich = if selected {
-                                egui::RichText::new(label).strong()
+                        egui::Frame::none()
+                            .fill(if selected {
+                                pal.high
+                            } else if multi {
+                                pal.card
                             } else {
-                                egui::RichText::new(label)
-                            };
-                            ui.monospace(rich);
-                            ui.label(format!("{} · {} · {}", c.author, c.email, c.time));
-                        });
-                        if response.response.clicked() {
-                            clicked_id = Some(c.id.clone());
+                                egui::Color32::TRANSPARENT
+                            })
+                            .rounding(egui::Rounding::same(8.0))
+                            .inner_margin(egui::Margin::same(8.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let mut checked = multi;
+                                    if ui.checkbox(&mut checked, "").changed() {
+                                        if checked {
+                                            self.history_cherry_selection.insert(c.id.clone());
+                                        } else {
+                                            self.history_cherry_selection.remove(&c.id);
+                                        }
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&c.summary).strong().size(13.0),
+                                            )
+                                            .sense(egui::Sense::click()),
+                                        )
+                                        .clicked()
+                                    {
+                                        open_id = Some(c.id.clone());
+                                    }
+                                });
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{short} · {} · {}",
+                                        c.author, c.time
+                                    ))
+                                    .size(11.5)
+                                    .color(pal.muted),
+                                );
+                                ui.horizontal(|ui| {
+                                    if Self::outline_button(ui, "Cherry-pick").clicked() {
+                                        do_cherry = Some(c.id.clone());
+                                    }
+                                    if Self::outline_button(ui, "Revert").clicked() {
+                                        do_revert = Some(c.id.clone());
+                                    }
+                                    if Self::outline_button(ui, "Reset…").clicked() {
+                                        // Default to mixed; hard/soft via extra buttons when selected.
+                                        do_reset = Some((c.id.clone(), "mixed"));
+                                    }
+                                });
+                            });
+                        ui.add_space(4.0);
+                    }
+                });
+
+            cols[1].heading("Past code");
+            if let Some(sid) = self.history_selected_id.clone() {
+                let short = if sid.len() > 8 {
+                    &sid[..8]
+                } else {
+                    sid.as_str()
+                };
+                cols[1].label(
+                    egui::RichText::new(format!("Commit {short}"))
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                cols[1].horizontal(|ui| {
+                    if Self::outline_button(ui, "Soft reset").clicked() {
+                        do_reset = Some((sid.clone(), "soft"));
+                    }
+                    if Self::outline_button(ui, "Mixed reset").clicked() {
+                        do_reset = Some((sid.clone(), "mixed"));
+                    }
+                    if Self::outline_button(ui, "Hard reset").clicked() {
+                        do_reset = Some((sid.clone(), "hard"));
+                    }
+                });
+                cols[1].add_space(4.0);
+                cols[1].label(egui::RichText::new("Changed files").strong().size(12.5));
+                egui::ScrollArea::vertical()
+                    .id_salt("history_changes")
+                    .max_height(120.0)
+                    .show(&mut cols[1], |ui| {
+                        if self.history_changes.is_empty() {
+                            ui.label(egui::RichText::new("No path changes.").color(pal.muted));
+                        }
+                        for (st, path) in self.history_changes.clone() {
+                            if ui
+                                .add(
+                                    egui::Label::new(format!("{st}  {path}"))
+                                        .sense(egui::Sense::click()),
+                                )
+                                .clicked()
+                            {
+                                open_file = Some(path);
+                            }
+                        }
+                    });
+                cols[1].add_space(6.0);
+                cols[1].horizontal(|ui| {
+                    ui.label(egui::RichText::new("Browse tree").strong().size(12.5));
+                    if !self.history_tree_dir.is_empty() {
+                        if ui.small_button("↑ up").clicked() {
+                            let mut parts: Vec<&str> = self
+                                .history_tree_dir
+                                .split('/')
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            parts.pop();
+                            tree_nav = Some(parts.join("/"));
                         }
                     }
                 });
-
-            let diff_title =
-                if self.history_selected_id.is_some() && !self.history_commit_diff.is_empty() {
-                    "Commit changes"
-                } else if self.history_selected_id.is_some() {
-                    "Commit changes (click “Show commit changes”)"
-                } else {
-                    "Working tree diff"
-                };
-            cols[1].heading(diff_title);
-            egui::ScrollArea::both()
-                .id_salt("history_diff")
-                .show(&mut cols[1], |ui| {
-                    let text = if !self.history_commit_diff.is_empty() {
-                        &self.history_commit_diff
+                cols[1].label(
+                    egui::RichText::new(if self.history_tree_dir.is_empty() {
+                        "/".into()
                     } else {
-                        &self.diff_text
-                    };
-                    if text.is_empty() {
-                        ui.label("(no diff)");
-                    } else {
-                        ui.monospace(text);
-                    }
-                });
+                        format!("/{}", self.history_tree_dir)
+                    })
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("history_tree")
+                    .auto_shrink([false, false])
+                    .show(&mut cols[1], |ui| {
+                        for (name, is_dir) in self.history_tree_entries.clone() {
+                            let label = if is_dir {
+                                format!("📁 {name}/")
+                            } else {
+                                format!("📄 {name}")
+                            };
+                            if ui
+                                .add(egui::Label::new(label).sense(egui::Sense::click()))
+                                .clicked()
+                            {
+                                if is_dir {
+                                    let next = if self.history_tree_dir.is_empty() {
+                                        name
+                                    } else {
+                                        format!("{}/{}", self.history_tree_dir, name)
+                                    };
+                                    tree_nav = Some(next);
+                                } else {
+                                    let path = if self.history_tree_dir.is_empty() {
+                                        name
+                                    } else {
+                                        format!("{}/{}", self.history_tree_dir, name)
+                                    };
+                                    open_file = Some(path);
+                                }
+                            }
+                        }
+                    });
+                if let Some((path, content)) = &self.history_file_view {
+                    cols[1].add_space(6.0);
+                    cols[1].label(
+                        egui::RichText::new(format!("File · {path}"))
+                            .strong()
+                            .size(12.5),
+                    );
+                    egui::ScrollArea::vertical()
+                        .id_salt("history_file")
+                        .max_height(220.0)
+                        .show(&mut cols[1], |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(content.as_str()).monospace().size(12.0),
+                                )
+                                .wrap(),
+                            );
+                        });
+                }
+            } else {
+                cols[1].label(
+                    egui::RichText::new(
+                        "Select a commit to list changed files and browse the tree as it was then.",
+                    )
+                    .color(pal.muted),
+                );
+            }
         });
 
-        if let Some(id) = clicked_id {
-            self.history_selected_id = Some(id.clone());
-            self.history_commit_diff.clear();
-            // Auto-load commit diff on click
-            if let Some(repo) = self.repo.as_ref() {
-                match HistoryService::diff_commit(repo, &id) {
-                    Ok(d) => {
-                        self.history_commit_diff = if d.len() > 400_000 {
-                            let mut t = d[..400_000].to_string();
-                            t.push_str("\n\n… [diff truncated for performance] …");
-                            t
-                        } else {
-                            d
-                        };
+        if let Some(id) = open_id {
+            self.history_open_commit(id);
+        }
+        if let Some(dir) = tree_nav {
+            self.history_tree_dir = dir;
+            if let (Some(repo), Some(sid)) = (self.repo.as_ref(), self.history_selected_id.clone())
+            {
+                match HistoryService::list_tree(repo, &sid, &self.history_tree_dir) {
+                    Ok(t) => self.history_tree_entries = t,
+                    Err(e) => self.set_error(e.to_string()),
+                }
+            }
+        }
+        if let Some(path) = open_file {
+            if let (Some(repo), Some(sid)) = (self.repo.as_ref(), self.history_selected_id.clone())
+            {
+                match HistoryService::read_file(repo, &sid, &path) {
+                    Ok(content) => self.history_file_view = Some((path, content)),
+                    Err(e) => self.set_error(e.to_string()),
+                }
+            }
+        }
+        if let Some(id) = do_cherry {
+            if let Some(repo) = self.repo.clone() {
+                let (name, email) = self.history_identity();
+                let short = if id.len() > 8 { &id[..8] } else { id.as_str() };
+                match HistoryService::cherry_pick(&repo, &id, name.as_deref(), email.as_deref()) {
+                    Ok(new_id) => {
+                        self.set_status(format!("Cherry-picked {short} → {new_id}"));
+                        self.history_log_ref = None;
+                        self.refresh_log();
+                        self.refresh_after_worktree_change();
+                    }
+                    Err(e) => self.set_error(e.to_string()),
+                }
+            }
+        }
+        if let Some(id) = do_revert {
+            if let Some(repo) = self.repo.clone() {
+                let (name, email) = self.history_identity();
+                let short = if id.len() > 8 { &id[..8] } else { id.as_str() };
+                match HistoryService::revert(&repo, &id, name.as_deref(), email.as_deref()) {
+                    Ok(new_id) => {
+                        self.set_status(format!("Reverted {short} → {new_id}"));
+                        self.refresh_log();
+                        self.refresh_after_worktree_change();
+                    }
+                    Err(e) => self.set_error(e.to_string()),
+                }
+            }
+        }
+        if let Some((id, kind)) = do_reset {
+            if let Some(repo) = self.repo.clone() {
+                let short = if id.len() > 8 { &id[..8] } else { id.as_str() };
+                let res = match kind {
+                    "hard" => HistoryService::hard_reset(&repo, &id),
+                    "soft" => HistoryService::soft_reset(&repo, &id),
+                    _ => HistoryService::mixed_reset(&repo, &id),
+                };
+                match res {
+                    Ok(()) => {
+                        self.set_status(format!("{kind} reset to {short}"));
+                        self.history_log_ref = None;
+                        self.history_selected_id = None;
+                        self.history_changes.clear();
+                        self.history_tree_entries.clear();
+                        self.history_file_view = None;
+                        self.refresh_log();
+                        self.refresh_after_worktree_change();
                     }
                     Err(e) => self.set_error(e.to_string()),
                 }

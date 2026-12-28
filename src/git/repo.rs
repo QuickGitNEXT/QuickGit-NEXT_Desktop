@@ -150,9 +150,23 @@ impl OpenRepo {
     }
 
     pub fn recent_commits(&self, limit: usize) -> Result<Vec<CommitInfo>, RepoError> {
+        self.commits_from_ref(None, limit)
+    }
+
+    /// Commit log starting at HEAD or a named branch / remote-tracking ref.
+    pub fn commits_from_ref(
+        &self,
+        start_ref: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<CommitInfo>, RepoError> {
         let repo = self.repo()?;
         let mut revwalk = repo.revwalk()?;
-        if let Ok(head) = repo.head() {
+        if let Some(r) = start_ref.map(str::trim).filter(|s| !s.is_empty()) {
+            let obj = repo
+                .revparse_single(r)
+                .map_err(|e| RepoError::Msg(format!("unknown ref '{r}': {e}")))?;
+            revwalk.push(obj.peel_to_commit()?.id())?;
+        } else if let Ok(head) = repo.head() {
             if let Some(oid) = head.target() {
                 revwalk.push(oid)?;
             }
@@ -177,6 +191,142 @@ impl OpenRepo {
             });
         }
         Ok(commits)
+    }
+
+    /// Paths changed in a commit (vs first parent). `status` is A/M/D/R-style.
+    pub fn list_commit_changes(&self, commit_id: &str) -> Result<Vec<(String, String)>, RepoError> {
+        let repo = self.repo()?;
+        let oid =
+            git2::Oid::from_str(commit_id.trim()).map_err(|e| RepoError::Msg(e.to_string()))?;
+        let commit = repo.find_commit(oid)?;
+        let tree = commit.tree()?;
+        let parent_tree = if commit.parent_count() > 0 {
+            Some(commit.parent(0)?.tree()?)
+        } else {
+            None
+        };
+        let mut opts = git2::DiffOptions::new();
+        let diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
+        let mut out = Vec::new();
+        diff.foreach(
+            &mut |delta, _| {
+                let status = match delta.status() {
+                    git2::Delta::Added => "A",
+                    git2::Delta::Deleted => "D",
+                    git2::Delta::Modified => "M",
+                    git2::Delta::Renamed => "R",
+                    git2::Delta::Copied => "C",
+                    _ => "?",
+                };
+                let path = delta
+                    .new_file()
+                    .path()
+                    .or_else(|| delta.old_file().path())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if !path.is_empty() {
+                    out.push((status.to_string(), path));
+                }
+                true
+            },
+            None,
+            None,
+            None,
+        )?;
+        Ok(out)
+    }
+
+    /// Directory listing at a commit (`relative_dir` empty = repo root).
+    pub fn list_tree_at_commit(
+        &self,
+        commit_id: &str,
+        relative_dir: &str,
+    ) -> Result<Vec<(String, bool)>, RepoError> {
+        let repo = self.repo()?;
+        let oid =
+            git2::Oid::from_str(commit_id.trim()).map_err(|e| RepoError::Msg(e.to_string()))?;
+        let commit = repo.find_commit(oid)?;
+        let mut tree = commit.tree()?;
+        let rel = relative_dir.trim().trim_matches('/');
+        if !rel.is_empty() {
+            let entry = tree
+                .get_path(std::path::Path::new(rel))
+                .map_err(|e| RepoError::Msg(format!("path '{rel}': {e}")))?;
+            let obj = entry.to_object(&repo)?;
+            tree = obj
+                .into_tree()
+                .map_err(|_| RepoError::Msg(format!("'{rel}' is not a directory")))?;
+        }
+        let mut out = Vec::new();
+        for i in 0..tree.len() {
+            if let Some(entry) = tree.get(i) {
+                let name = entry.name().unwrap_or("?").to_string();
+                let is_dir = matches!(entry.kind(), Some(git2::ObjectType::Tree));
+                out.push((name, is_dir));
+            }
+        }
+        out.sort_by(|a, b| match (a.1, b.1) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.0.cmp(&b.0),
+        });
+        Ok(out)
+    }
+
+    /// Read a file blob at a commit (text; binary returns a short placeholder).
+    pub fn read_blob_at_commit(
+        &self,
+        commit_id: &str,
+        relative_path: &str,
+    ) -> Result<String, RepoError> {
+        let repo = self.repo()?;
+        let oid =
+            git2::Oid::from_str(commit_id.trim()).map_err(|e| RepoError::Msg(e.to_string()))?;
+        let commit = repo.find_commit(oid)?;
+        let tree = commit.tree()?;
+        let path = relative_path.trim().trim_start_matches('/');
+        let entry = tree
+            .get_path(std::path::Path::new(path))
+            .map_err(|e| RepoError::Msg(format!("file '{path}': {e}")))?;
+        let obj = entry.to_object(&repo)?;
+        let blob = obj
+            .into_blob()
+            .map_err(|_| RepoError::Msg(format!("'{path}' is not a file")))?;
+        let data = blob.content();
+        if data.iter().any(|&b| b == 0) {
+            return Ok(format!("[binary file · {} bytes]", data.len()));
+        }
+        let text = String::from_utf8_lossy(data).into_owned();
+        if text.len() > 400_000 {
+            Ok(format!(
+                "{}…\n\n[truncated · {} bytes total]",
+                &text[..400_000],
+                data.len()
+            ))
+        } else {
+            Ok(text)
+        }
+    }
+
+    pub fn hard_reset(&self, commit_id: &str) -> Result<(), RepoError> {
+        self.reset_to(commit_id, git2::ResetType::Hard)
+    }
+
+    pub fn soft_reset(&self, commit_id: &str) -> Result<(), RepoError> {
+        self.reset_to(commit_id, git2::ResetType::Soft)
+    }
+
+    pub fn mixed_reset(&self, commit_id: &str) -> Result<(), RepoError> {
+        self.reset_to(commit_id, git2::ResetType::Mixed)
+    }
+
+    fn reset_to(&self, commit_id: &str, kind: git2::ResetType) -> Result<(), RepoError> {
+        let repo = self.repo()?;
+        let oid =
+            git2::Oid::from_str(commit_id.trim()).map_err(|e| RepoError::Msg(e.to_string()))?;
+        let obj = repo.find_object(oid, Some(git2::ObjectType::Commit))?;
+        repo.reset(&obj, kind, None)?;
+        Ok(())
     }
 
     pub fn remotes(&self) -> Result<Vec<RemoteInfo>, RepoError> {
