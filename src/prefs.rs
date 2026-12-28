@@ -10,6 +10,9 @@ pub struct Prefs {
     /// Missing in older prefs files, so those continue to default to Rust Mode.
     #[serde(default)]
     pub chromebook_mode: bool,
+    /// Theme id as used by the Kotlin apps ("ACCENT", "NORD", ...).
+    #[serde(default = "default_style")]
+    pub color_style: String,
     pub default_clone_dir: Option<String>,
     /// GitHub Personal Access Token (stored locally; treat config dir as sensitive).
     #[serde(default)]
@@ -25,12 +28,17 @@ pub struct Prefs {
     pub git_user_email: Option<String>,
 }
 
+fn default_style() -> String {
+    "ACCENT".to_string()
+}
+
 impl Default for Prefs {
     fn default() -> Self {
         Self {
             recent_repos: Vec::new(),
             dark: true,
             chromebook_mode: false,
+            color_style: default_style(),
             default_clone_dir: None,
             github_token: None,
             github_username: None,

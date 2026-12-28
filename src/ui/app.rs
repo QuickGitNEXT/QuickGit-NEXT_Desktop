@@ -288,7 +288,11 @@ struct QuickGitApp {
     browse_loaded: bool,
     lfs_track_pattern: String,
     /// Avoid re-applying visuals every frame (major scroll stutter source).
-    theme_applied_dark: Option<bool>,
+    theme_applied: Option<(String, bool, bool)>,
+    /// Chromebook tabs. `None` is a "Repos" tab, `Some` holds a repository path.
+    chrome_tabs: Vec<Option<std::path::PathBuf>>,
+    chrome_active: usize,
+    theme_search: String,
 }
 
 impl Default for QuickGitApp {
@@ -403,7 +407,10 @@ impl Default for QuickGitApp {
             lfs_track_pattern: String::new(),
             lfs_job: None,
             git_net_job: None,
-            theme_applied_dark: None,
+            theme_applied: None,
+            chrome_tabs: vec![None],
+            chrome_active: 0,
+            theme_search: String::new(),
         };
         // Always seed a writable clone base (never process CWD / Program Files).
         let base = app.prefs.effective_clone_base().display().to_string();
@@ -1898,180 +1905,21 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), String> {
 }
 
 impl QuickGitApp {
-    fn apply_modern_theme(ctx: &egui::Context, dark: bool) {
-        let mut visuals = if dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        };
-
-        // Accent (teal) used for selection / focus
-        let accent = if dark {
-            egui::Color32::from_rgb(61, 214, 140)
-        } else {
-            egui::Color32::from_rgb(15, 140, 90)
-        };
-        let accent_soft = if dark {
-            egui::Color32::from_rgba_unmultiplied(61, 214, 140, 40)
-        } else {
-            egui::Color32::from_rgba_unmultiplied(15, 140, 90, 28)
-        };
-
-        if dark {
-            let bg = egui::Color32::from_rgb(15, 17, 21);
-            let panel = egui::Color32::from_rgb(22, 25, 31);
-            let card = egui::Color32::from_rgb(28, 32, 40);
-            let border = egui::Color32::from_rgb(45, 52, 64);
-            let text = egui::Color32::from_rgb(230, 234, 240);
-            let muted = egui::Color32::from_rgb(140, 150, 165);
-
-            visuals.window_fill = bg;
-            visuals.panel_fill = panel;
-            visuals.faint_bg_color = card;
-            visuals.extreme_bg_color = egui::Color32::from_rgb(12, 13, 16);
-            visuals.override_text_color = Some(text);
-            visuals.hyperlink_color = accent;
-            visuals.selection.bg_fill = accent_soft;
-            visuals.selection.stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.noninteractive.bg_fill = panel;
-            visuals.widgets.noninteractive.weak_bg_fill = card;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, muted);
-            visuals.widgets.noninteractive.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.inactive.bg_fill = card;
-            visuals.widgets.inactive.weak_bg_fill = card;
-            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, border);
-            visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.inactive.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(36, 42, 54);
-            visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(36, 42, 54);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.hovered.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(45, 55, 70);
-            visuals.widgets.active.weak_bg_fill = egui::Color32::from_rgb(45, 55, 70);
-            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.5_f32, accent);
-            visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.active.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.open.bg_fill = card;
-            visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.open.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.window_rounding = egui::Rounding::same(12.0_f32);
-            visuals.menu_rounding = egui::Rounding::same(10.0_f32);
-            visuals.popup_shadow = egui::epaint::Shadow {
-                offset: egui::vec2(0.0_f32, 6.0_f32),
-                blur: 18.0_f32,
-                spread: 0.0_f32,
-                color: egui::Color32::from_black_alpha(90),
-            };
-            visuals.window_shadow = egui::epaint::Shadow {
-                offset: egui::vec2(0.0_f32, 8.0_f32),
-                blur: 24.0_f32,
-                spread: 0.0_f32,
-                color: egui::Color32::from_black_alpha(100),
-            };
-        } else {
-            let bg = egui::Color32::from_rgb(246, 248, 250);
-            let panel = egui::Color32::from_rgb(255, 255, 255);
-            let card = egui::Color32::from_rgb(240, 243, 247);
-            let border = egui::Color32::from_rgb(220, 226, 234);
-            let text = egui::Color32::from_rgb(30, 36, 48);
-            let muted = egui::Color32::from_rgb(100, 110, 125);
-
-            visuals.window_fill = bg;
-            visuals.panel_fill = panel;
-            visuals.faint_bg_color = card;
-            visuals.extreme_bg_color = egui::Color32::from_rgb(232, 236, 242);
-            visuals.override_text_color = Some(text);
-            visuals.hyperlink_color = accent;
-            visuals.selection.bg_fill = accent_soft;
-            visuals.selection.stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.noninteractive.bg_fill = panel;
-            visuals.widgets.noninteractive.weak_bg_fill = card;
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);
-            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, muted);
-            visuals.widgets.noninteractive.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.inactive.bg_fill = card;
-            visuals.widgets.inactive.weak_bg_fill = card;
-            visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, border);
-            visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.inactive.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(232, 238, 245);
-            visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(232, 238, 245);
-            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.hovered.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(220, 230, 240);
-            visuals.widgets.active.bg_stroke = egui::Stroke::new(1.5_f32, accent);
-            visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, text);
-            visuals.widgets.active.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.widgets.open.bg_fill = card;
-            visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0_f32, accent);
-            visuals.widgets.open.rounding = egui::Rounding::same(8.0_f32);
-
-            visuals.window_rounding = egui::Rounding::same(12.0_f32);
-            visuals.menu_rounding = egui::Rounding::same(10.0_f32);
-            visuals.popup_shadow = egui::epaint::Shadow {
-                offset: egui::vec2(0.0_f32, 4.0_f32),
-                blur: 14.0_f32,
-                spread: 0.0_f32,
-                color: egui::Color32::from_black_alpha(40),
-            };
-            visuals.window_shadow = egui::epaint::Shadow {
-                offset: egui::vec2(0.0_f32, 6.0_f32),
-                blur: 20.0_f32,
-                spread: 0.0_f32,
-                color: egui::Color32::from_black_alpha(50),
-            };
-        }
-
-        ctx.set_visuals(visuals);
-
-        // Spacing only — do this once with the theme, not every frame.
-        ctx.style_mut(|style| {
-            style.spacing.item_spacing = egui::vec2(10.0_f32, 8.0_f32);
-            style.spacing.button_padding = egui::vec2(12.0_f32, 6.0_f32);
-            style.spacing.interact_size.y = 28.0;
-            style.spacing.indent = 18.0;
-        });
+    fn accent_color(_dark: bool) -> egui::Color32 {
+        crate::ui::theme::current().accent
     }
 
-    fn accent_color(dark: bool) -> egui::Color32 {
-        if dark {
-            egui::Color32::from_rgb(61, 214, 140)
-        } else {
-            egui::Color32::from_rgb(15, 140, 90)
-        }
+    fn muted_color(_dark: bool) -> egui::Color32 {
+        crate::ui::theme::current().muted
     }
 
-    fn muted_color(dark: bool) -> egui::Color32 {
-        if dark {
-            egui::Color32::from_rgb(130, 142, 158)
-        } else {
-            egui::Color32::from_rgb(100, 112, 128)
-        }
-    }
-
-    fn page_title(ui: &mut egui::Ui, title: &str, dark: bool) {
+    fn page_title(ui: &mut egui::Ui, title: &str, _dark: bool) {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(title)
                 .size(22.0_f32)
                 .strong()
-                .color(if dark {
-                    egui::Color32::from_rgb(240, 244, 250)
-                } else {
-                    egui::Color32::from_rgb(24, 30, 40)
-                }),
+                .color(crate::ui::theme::current().text),
         );
         ui.add_space(6.0);
         ui.separator();
@@ -2084,17 +1932,9 @@ impl QuickGitApp {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(full, 32.0), egui::Sense::click());
 
         let fill = if selected {
-            if dark {
-                egui::Color32::from_rgba_unmultiplied(61, 214, 140, 36)
-            } else {
-                egui::Color32::from_rgba_unmultiplied(15, 140, 90, 28)
-            }
+            crate::ui::theme::tint(36)
         } else if response.hovered() {
-            if dark {
-                egui::Color32::from_rgb(32, 36, 46)
-            } else {
-                egui::Color32::from_rgb(232, 238, 244)
-            }
+            crate::ui::theme::current().card
         } else {
             egui::Color32::TRANSPARENT
         };
@@ -2122,10 +1962,8 @@ impl QuickGitApp {
 
         let text_color = if selected {
             accent
-        } else if dark {
-            egui::Color32::from_rgb(200, 208, 220)
         } else {
-            egui::Color32::from_rgb(40, 48, 60)
+            crate::ui::theme::current().text
         };
         ui.painter().text(
             egui::pos2(rect.left() + 14.0, rect.center().y),
@@ -2151,294 +1989,163 @@ impl QuickGitApp {
 }
 
 impl QuickGitApp {
-    /// Chromebook-style browser chrome inspired by QuickGitNEXT's DesktopChromebookShell.
-    /// The same Panel values and feature methods are shared with Rust Mode.
-    fn ui_chromebook_toolbar(&mut self, ui: &mut egui::Ui, dark: bool, accent: egui::Color32) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(egui::RichText::new("QuickGit").strong().color(accent));
+    fn is_repo_panel(panel: Panel) -> bool {
+        !matches!(
+            panel,
+            Panel::Home
+                | Panel::Clone
+                | Panel::Browse
+                | Panel::Credentials
+                | Panel::Profile
+                | Panel::Settings
+                | Panel::AppLog
+        )
+    }
 
-            // Browser-style repository tabs. Keep indices rather than references so tabs
-            // can be activated or closed after the scroll area's immutable iteration ends.
-            let tab_names: Vec<String> =
-                self.open_tabs.iter().map(|tab| tab.name.clone()).collect();
-            let active = self.active_tab;
-            let mut activate = None;
-            let mut close_idx = None;
-
-            egui::ScrollArea::horizontal()
-                .id_salt("chromebook_repo_tabs")
-                .max_width((ui.available_width() - 210.0).max(100.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (index, name) in tab_names.iter().enumerate() {
-                            let selected = active == Some(index);
-                            let fill = if selected {
-                                if dark {
-                                    egui::Color32::from_rgba_unmultiplied(61, 214, 140, 38)
-                                } else {
-                                    egui::Color32::from_rgba_unmultiplied(15, 140, 90, 28)
-                                }
-                            } else if dark {
-                                egui::Color32::from_rgb(28, 32, 40)
-                            } else {
-                                egui::Color32::from_rgb(255, 255, 255)
-                            };
-
-                            egui::Frame::none()
-                                .fill(fill)
-                                .rounding(egui::Rounding::same(7.0))
-                                .inner_margin(egui::Margin::symmetric(8.0, 3.0))
-                                .stroke(egui::Stroke::new(
-                                    1.0_f32,
-                                    if selected {
-                                        accent.gamma_multiply(0.65)
-                                    } else if dark {
-                                        egui::Color32::from_rgb(45, 52, 64)
-                                    } else {
-                                        egui::Color32::from_rgb(220, 226, 234)
-                                    },
-                                ))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let title = egui::RichText::new(name).size(12.5);
-                                        let title = if selected {
-                                            title.strong().color(accent)
-                                        } else {
-                                            title
-                                        };
-                                        if ui
-                                            .add(
-                                                egui::Label::new(title).sense(egui::Sense::click()),
-                                            )
-                                            .clicked()
-                                        {
-                                            activate = Some(index);
-                                        }
-                                        if crate::ui::chrome_icons::chrome_icon_button(
-                                            ui,
-                                            crate::ui::chrome_icons::ChromeIcon::Close,
-                                            18.0_f32,
-                                            "Close repository tab",
-                                            false,
-                                            true,
-                                            accent,
-                                        )
-                                        .clicked()
-                                        {
-                                            close_idx = Some(index);
-                                        }
-                                    });
-                                });
-                        }
-                    });
-                });
-
-            if let Some(index) = activate {
-                self.activate_tab(index);
-            }
-            if let Some(index) = close_idx {
-                self.close_tab_at(index);
-            }
-            let has_repo = self.repo.is_some();
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0_f32;
-
-                // 1. Rightmost: Chrome hamburger menu button.
-                let menu_btn = ui.add(
-                    egui::Button::new("")
-                        .frame(false)
-                        .min_size(egui::vec2(28.0_f32, 28.0_f32)),
-                );
-                let menu_rect = menu_btn.rect;
-                if ui.is_rect_visible(menu_rect) {
-                    let color = if menu_btn.hovered() || menu_btn.has_focus() {
-                        accent
-                    } else {
-                        ui.visuals().text_color()
-                    };
-                    crate::ui::chrome_icons::paint_chrome_icon(
-                        ui.painter(),
-                        menu_rect.shrink(6.0_f32),
-                        crate::ui::chrome_icons::ChromeIcon::Menu,
-                        color,
-                    );
-                }
-                let menu_resp = menu_btn.on_hover_text("Menu");
-                let menu_id = ui.make_persistent_id("chromebook_menu_popup");
-                if menu_resp.clicked() {
-                    ui.memory_mut(|mem| mem.toggle_popup(menu_id));
-                }
-                if ui.memory(|mem| mem.is_popup_open(menu_id)) {
-                    let menu_width = 188.0_f32;
-                    let screen_rect = ui.ctx().screen_rect();
-                    let right_x = menu_rect.right().min(screen_rect.right() - 8.0_f32);
-                    let left_x = (right_x - menu_width).max(screen_rect.left() + 8.0_f32);
-                    let popup_pos = egui::pos2(left_x, menu_rect.bottom() + 4.0_f32);
-                    let area_resp = egui::Area::new(menu_id)
-                        .order(egui::Order::Foreground)
-                        .fixed_pos(popup_pos)
-                        .constrain_to(screen_rect.shrink(4.0_f32))
-                        .show(ui.ctx(), |ui| {
-                            egui::Frame::popup(ui.style())
-                                .inner_margin(egui::Margin::symmetric(8.0_f32, 6.0_f32))
-                                .show(ui, |ui| {
-                                    ui.set_min_width(menu_width - 16.0_f32);
-                                    ui.with_layout(
-                                        egui::Layout::top_down_justified(egui::Align::LEFT),
-                                        |ui| {
-                                            let in_repository = has_repo
-                                                && matches!(
-                                                    self.panel,
-                                                    Panel::Status
-                                                        | Panel::Branches
-                                                        | Panel::History
-                                                        | Panel::Remotes
-                                                        | Panel::Files
-                                                        | Panel::Issues
-                                                        | Panel::Pulls
-                                                        | Panel::Actions
-                                                        | Panel::Releases
-                                                        | Panel::Wiki
-                                                );
-
-                                            if in_repository {
-                                                ui.label(
-                                                    egui::RichText::new("REPOSITORY")
-                                                        .small()
-                                                        .strong(),
-                                                );
-                                                ui.separator();
-                                                for (label, panel) in [
-                                                    ("Changes", Panel::Status),
-                                                    ("Files", Panel::Files),
-                                                    ("Branches", Panel::Branches),
-                                                    ("History", Panel::History),
-                                                    ("Remotes", Panel::Remotes),
-                                                    ("Issues", Panel::Issues),
-                                                    ("Pull requests", Panel::Pulls),
-                                                    ("Actions", Panel::Actions),
-                                                    ("Releases", Panel::Releases),
-                                                    ("Wiki", Panel::Wiki),
-                                                ] {
-                                                    let btn = ui.add(
-                                                        egui::Button::new(label)
-                                                            .selected(self.panel == panel)
-                                                            .truncate(),
-                                                    );
-                                                    if btn.clicked() {
-                                                        self.panel = panel;
-                                                        self.ensure_panel_data(panel);
-                                                        ui.memory_mut(|mem| mem.close_popup());
-                                                    }
-                                                }
-                                            } else {
-                                                ui.label(
-                                                    egui::RichText::new("APP").small().strong(),
-                                                );
-                                                ui.separator();
-                                                for (label, panel) in [
-                                                    ("Repositories", Panel::Home),
-                                                    ("Clone repository", Panel::Clone),
-                                                    ("Browse GitHub", Panel::Browse),
-                                                    ("Credentials", Panel::Credentials),
-                                                    ("Profile", Panel::Profile),
-                                                    ("Settings", Panel::Settings),
-                                                    ("App log", Panel::AppLog),
-                                                ] {
-                                                    let btn = ui.add(
-                                                        egui::Button::new(label)
-                                                            .selected(self.panel == panel)
-                                                            .truncate(),
-                                                    );
-                                                    if btn.clicked() {
-                                                        self.panel = panel;
-                                                        self.ensure_panel_data(panel);
-                                                        ui.memory_mut(|mem| mem.close_popup());
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    );
-                                });
-                        });
-                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        ui.memory_mut(|mem| mem.close_popup());
-                    }
-                    if ui.input(|i| i.pointer.any_click())
-                        && !area_resp
-                            .response
-                            .rect
-                            .contains(ui.input(|i| i.pointer.interact_pos().unwrap_or_default()))
-                        && !menu_resp.clicked()
-                    {
-                        ui.memory_mut(|mem| mem.close_popup());
-                    }
-                }
-
-                // 2. Left of hamburger: Repositories (Home) button.
-                if crate::ui::chrome_icons::chrome_icon_button(
-                    ui,
-                    crate::ui::chrome_icons::ChromeIcon::Home,
-                    28.0_f32,
-                    "Repositories",
-                    self.panel == Panel::Home,
-                    true,
-                    accent,
-                )
-                .clicked()
-                {
-                    self.panel = Panel::Home;
-                }
-
-                // 3. Left of Repositories: Refresh button.
-                if has_repo
-                    && crate::ui::chrome_icons::chrome_icon_button(
-                        ui,
-                        crate::ui::chrome_icons::ChromeIcon::Refresh,
-                        28.0_f32,
-                        "Refresh repository",
-                        false,
-                        true,
-                        accent,
-                    )
-                    .clicked()
-                {
-                    self.refresh_current_panel();
-                }
-
-                // 4. Left of Refresh: Signed-in account label.
-                let auth_label = if self.prefs.is_github_logged_in() {
-                    self.prefs.github_username.as_deref().unwrap_or("GitHub")
-                } else {
-                    "Not signed in"
-                };
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(auth_label)
-                            .size(11.5)
-                            .color(Self::muted_color(dark)),
-                    )
-                    .truncate(),
-                );
-
-                // 5. Left of signed-in account: New repository tab (+) button.
-                if crate::ui::chrome_icons::chrome_icon_button(
-                    ui,
-                    crate::ui::chrome_icons::ChromeIcon::Plus,
-                    28.0_f32,
-                    "Open repository in a new tab",
-                    false,
-                    true,
-                    accent,
-                )
-                .clicked()
-                {
-                    self.open_folder_dialog();
-                }
-            });
+    /// Reconcile the browser tabs with the open repositories.
+    fn sync_chrome_tabs(&mut self) {
+        let open = &self.open_tabs;
+        self.chrome_tabs.retain(|t| {
+            t.as_ref()
+                .map_or(true, |p| open.iter().any(|r| &r.path == p))
         });
+        if self.chrome_tabs.is_empty() {
+            self.chrome_tabs.push(None);
+        }
+        self.chrome_active = self.chrome_active.min(self.chrome_tabs.len() - 1);
+        let Some(path) = self
+            .active_tab
+            .and_then(|i| self.open_tabs.get(i))
+            .map(|r| r.path.clone())
+        else {
+            return;
+        };
+        if !Self::is_repo_panel(self.panel) {
+            return;
+        }
+        if self.chrome_tabs[self.chrome_active].as_ref() == Some(&path) {
+            return;
+        }
+        if let Some(i) = self
+            .chrome_tabs
+            .iter()
+            .position(|t| t.as_ref() == Some(&path))
+        {
+            self.chrome_active = i;
+        } else if self.chrome_tabs[self.chrome_active].is_none() {
+            // Opening from a "Repos" tab turns that tab into the repository.
+            self.chrome_tabs[self.chrome_active] = Some(path);
+        } else {
+            self.chrome_tabs.push(Some(path));
+            self.chrome_active = self.chrome_tabs.len() - 1;
+        }
+    }
+
+    fn show_panel(&mut self, panel: Panel) {
+        self.panel = panel;
+        self.ensure_panel_data(panel);
+    }
+
+    fn select_chrome_tab(&mut self, i: usize) {
+        self.chrome_active = i;
+        let found = self.chrome_tabs[i]
+            .as_ref()
+            .and_then(|p| self.open_tabs.iter().position(|r| &r.path == p));
+        match found {
+            Some(idx) => {
+                self.activate_tab(idx);
+                self.show_panel(Panel::Status);
+            }
+            None => self.panel = Panel::Home,
+        }
+    }
+
+    fn close_chrome_tab(&mut self, i: usize) {
+        let was_active = i == self.chrome_active;
+        let previous = self.panel;
+        let closed = if self.chrome_tabs.len() == 1 {
+            self.chrome_tabs[0].take()
+        } else {
+            self.chrome_tabs.remove(i)
+        };
+        if i < self.chrome_active {
+            self.chrome_active -= 1;
+        }
+        self.chrome_active = self.chrome_active.min(self.chrome_tabs.len() - 1);
+        if let Some(idx) = closed.and_then(|p| self.open_tabs.iter().position(|r| r.path == p)) {
+            self.close_tab_at(idx);
+        }
+        if was_active {
+            self.select_chrome_tab(self.chrome_active);
+        } else {
+            self.panel = previous;
+        }
+    }
+
+    /// Same structure and menu entries as the Kotlin Chromebook shell.
+    fn ui_chromebook_toolbar(&mut self, ui: &mut egui::Ui) {
+        use crate::ui::chrome_icons::ChromeIcon as I;
+        use crate::ui::chromebook_shell::{title_bar, MenuItem, ShellAction};
+
+        self.sync_chrome_tabs();
+        let titles: Vec<String> = self
+            .chrome_tabs
+            .iter()
+            .map(|t| {
+                t.as_ref()
+                    .and_then(|p| self.open_tabs.iter().find(|r| &r.path == p))
+                    .map_or_else(|| "Repos".to_string(), |r| r.name.clone())
+            })
+            .collect();
+
+        let in_repo = self.repo.is_some() && Self::is_repo_panel(self.panel);
+        let entries: &[(&str, I, Panel)] = if in_repo {
+            // History and Remotes are not in the Kotlin menu, but the Rust app
+            // has no other way to reach them in this mode, so they go last.
+            &[
+                ("Changes", I::Status, Panel::Status),
+                ("Files", I::Files, Panel::Files),
+                ("Branches", I::Branches, Panel::Branches),
+                ("Issues", I::Issues, Panel::Issues),
+                ("PRs", I::Pulls, Panel::Pulls),
+                ("Actions", I::Actions, Panel::Actions),
+                ("Releases", I::Releases, Panel::Releases),
+                ("Wiki", I::Wiki, Panel::Wiki),
+                ("History", I::History, Panel::History),
+                ("Remotes", I::Remotes, Panel::Remotes),
+            ]
+        } else {
+            &[
+                ("Repos", I::Files, Panel::Home),
+                ("Clone", I::Plus, Panel::Clone),
+                ("Browse", I::Remotes, Panel::Browse),
+                ("Profiles", I::Home, Panel::Profile),
+                ("Settings", I::Settings, Panel::Settings),
+                ("Credentials", I::Status, Panel::Credentials),
+            ]
+        };
+        let items: Vec<MenuItem> = entries
+            .iter()
+            .map(|&(label, icon, panel)| MenuItem {
+                icon,
+                label,
+                selected: self.panel == panel,
+            })
+            .collect();
+        let header = if in_repo { "Repository" } else { "App" };
+
+        match title_bar(ui, &titles, self.chrome_active, header, &items) {
+            Some(ShellAction::Select(i)) => self.select_chrome_tab(i),
+            Some(ShellAction::Close(i)) => self.close_chrome_tab(i),
+            Some(ShellAction::NewTab) => {
+                self.chrome_tabs.push(None);
+                self.chrome_active = self.chrome_tabs.len() - 1;
+                self.panel = Panel::Home;
+            }
+            Some(ShellAction::Home) => self.panel = Panel::Home,
+            Some(ShellAction::Menu(i)) => self.show_panel(entries[i].2),
+            None => {}
+        }
     }
 
     /// Refresh only the data used by the active panel, matching the Rust Mode toolbar.
@@ -2494,9 +2201,22 @@ impl eframe::App for QuickGitApp {
         }
 
         let dark = self.prefs.dark;
-        if self.theme_applied_dark != Some(dark) {
-            Self::apply_modern_theme(ctx, dark);
-            self.theme_applied_dark = Some(dark);
+        let chromebook = self.prefs.chromebook_mode;
+        let wanted = (self.prefs.color_style.clone(), dark, chromebook);
+        if self.theme_applied.as_ref() != Some(&wanted) {
+            let palette = crate::ui::theme::resolve(&wanted.0, dark, chromebook);
+            crate::ui::theme::apply(ctx, palette, dark);
+            // Chromebook mode draws its own title bar.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!chromebook));
+            self.theme_applied = Some(wanted);
+        }
+        if chromebook {
+            crate::ui::chromebook_shell::resize_edges(ctx);
+            crate::ui::chromebook_shell::watermark(ctx);
+            // Kotlin's bar has no refresh button, so keep it on F5.
+            if self.repo.is_some() && ctx.input(|i| i.key_pressed(egui::Key::F5)) {
+                self.refresh_current_panel();
+            }
         }
         let accent = Self::accent_color(dark);
 
@@ -2522,27 +2242,29 @@ impl eframe::App for QuickGitApp {
 
         egui::TopBottomPanel::top("top")
             // No fixed height: the bar grows to fit the message line(s) below the toolbar.
-            .min_height(52.0_f32)
+            .min_height(if chromebook { 42.0_f32 } else { 52.0_f32 })
+            .show_separator_line(!chromebook)
             .frame(
                 egui::Frame::none()
-                    .inner_margin(egui::Margin::symmetric(16.0_f32, 10.0_f32))
-                    .fill(if dark {
-                        egui::Color32::from_rgb(18, 20, 26)
+                    .inner_margin(if chromebook {
+                        egui::Margin::ZERO
                     } else {
-                        egui::Color32::from_rgb(255, 255, 255)
+                        egui::Margin::symmetric(16.0_f32, 10.0_f32)
+                    })
+                    .fill(if chromebook {
+                        // surfaceContainer, as in Kotlin, so the active tab stands out.
+                        crate::ui::theme::current().card
+                    } else {
+                        crate::ui::theme::current().panel
                     })
                     .stroke(egui::Stroke::new(
                         1.0_f32,
-                        if dark {
-                            egui::Color32::from_rgb(40, 46, 56)
-                        } else {
-                            egui::Color32::from_rgb(226, 232, 240)
-                        },
+                        crate::ui::theme::current().border,
                     )),
             )
             .show(ctx, |ui| {
                 if self.prefs.chromebook_mode {
-                    self.ui_chromebook_toolbar(ui, dark, accent);
+                    self.ui_chromebook_toolbar(ui);
                 } else {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
@@ -2561,7 +2283,7 @@ impl eframe::App for QuickGitApp {
                             egui::Align2::CENTER_CENTER,
                             "Q",
                             egui::FontId::proportional(15.0_f32),
-                            egui::Color32::from_rgb(12, 16, 20),
+                            crate::ui::theme::current().on_accent,
                         );
                         ui.label(
                             egui::RichText::new("QuickGit")
@@ -2591,11 +2313,7 @@ impl eframe::App for QuickGitApp {
                                 ui.add_space(8.0);
                                 // Repo chip
                                 egui::Frame::none()
-                                    .fill(if dark {
-                                        egui::Color32::from_rgb(32, 36, 46)
-                                    } else {
-                                        egui::Color32::from_rgb(236, 240, 246)
-                                    })
+                                    .fill(crate::ui::theme::current().card)
                                     .rounding(egui::Rounding::same(16.0_f32))
                                     .inner_margin(egui::Margin::symmetric(12.0_f32, 4.0_f32))
                                     .show(ui, |ui| {
@@ -2631,11 +2349,7 @@ impl eframe::App for QuickGitApp {
                                 let label =
                                     self.prefs.github_username.as_deref().unwrap_or("GitHub");
                                 egui::Frame::none()
-                                    .fill(if dark {
-                                        egui::Color32::from_rgba_unmultiplied(61, 214, 140, 28)
-                                    } else {
-                                        egui::Color32::from_rgba_unmultiplied(15, 140, 90, 22)
-                                    })
+                                    .fill(crate::ui::theme::tint(28))
                                     .rounding(egui::Rounding::same(16.0_f32))
                                     .inner_margin(egui::Margin::symmetric(10.0_f32, 4.0_f32))
                                     .show(ui, |ui| {
@@ -2656,24 +2370,36 @@ impl eframe::App for QuickGitApp {
                     });
                 }
                 if !self.status_msg.is_empty() {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(one_line(&self.status_msg))
-                                .size(12.0_f32)
-                                .color(accent),
-                        )
-                        .truncate(),
-                    );
+                    ui.horizontal(|ui| {
+                        // The Chromebook panel has no padding of its own.
+                        if chromebook {
+                            ui.add_space(10.0);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(one_line(&self.status_msg))
+                                    .size(12.0_f32)
+                                    .color(accent),
+                            )
+                            .truncate(),
+                        );
+                    });
                 }
                 if !self.error_msg.is_empty() {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(one_line(&self.error_msg))
-                                .size(12.0_f32)
-                                .color(egui::Color32::from_rgb(240, 90, 90)),
-                        )
-                        .truncate(),
-                    );
+                    ui.horizontal(|ui| {
+                        // The Chromebook panel has no padding of its own.
+                        if chromebook {
+                            ui.add_space(10.0);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(one_line(&self.error_msg))
+                                    .size(12.0_f32)
+                                    .color(crate::ui::theme::current().danger),
+                            )
+                            .truncate(),
+                        );
+                    });
                 }
             });
 
@@ -2684,18 +2410,10 @@ impl eframe::App for QuickGitApp {
                 .frame(
                     egui::Frame::none()
                         .inner_margin(egui::Margin::symmetric(10.0_f32, 4.0_f32))
-                        .fill(if dark {
-                            egui::Color32::from_rgb(14, 16, 20)
-                        } else {
-                            egui::Color32::from_rgb(240, 243, 247)
-                        })
+                        .fill(crate::ui::theme::current().bg)
                         .stroke(egui::Stroke::new(
                             1.0_f32,
-                            if dark {
-                                egui::Color32::from_rgb(36, 42, 52)
-                            } else {
-                                egui::Color32::from_rgb(226, 232, 240)
-                            },
+                            crate::ui::theme::current().border,
                         )),
                 )
                 .show(ctx, |ui| {
@@ -2714,15 +2432,9 @@ impl eframe::App for QuickGitApp {
                         for (i, name) in tab_names.iter().enumerate() {
                             let selected = active == Some(i);
                             let fill = if selected {
-                                if dark {
-                                    egui::Color32::from_rgba_unmultiplied(61, 214, 140, 40)
-                                } else {
-                                    egui::Color32::from_rgba_unmultiplied(15, 140, 90, 30)
-                                }
-                            } else if dark {
-                                egui::Color32::from_rgb(28, 32, 40)
+                                crate::ui::theme::tint(40)
                             } else {
-                                egui::Color32::from_rgb(255, 255, 255)
+                                crate::ui::theme::current().card
                             };
                             egui::Frame::none()
                                 .fill(fill)
@@ -2731,14 +2443,7 @@ impl eframe::App for QuickGitApp {
                                 .stroke(if selected {
                                     egui::Stroke::new(1.0_f32, accent.gamma_multiply(0.6_f32))
                                 } else {
-                                    egui::Stroke::new(
-                                        1.0_f32,
-                                        if dark {
-                                            egui::Color32::from_rgb(45, 52, 64)
-                                        } else {
-                                            egui::Color32::from_rgb(220, 226, 234)
-                                        },
-                                    )
+                                    egui::Stroke::new(1.0_f32, crate::ui::theme::current().border)
                                 })
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
@@ -2799,18 +2504,10 @@ impl eframe::App for QuickGitApp {
             .frame(
                 egui::Frame::none()
                     .inner_margin(egui::Margin::symmetric(12.0_f32, 12.0_f32))
-                    .fill(if dark {
-                        egui::Color32::from_rgb(16, 18, 23)
-                    } else {
-                        egui::Color32::from_rgb(248, 250, 252)
-                    })
+                    .fill(crate::ui::theme::current().panel)
                     .stroke(egui::Stroke::new(
                         1.0_f32,
-                        if dark {
-                            egui::Color32::from_rgb(36, 42, 52)
-                        } else {
-                            egui::Color32::from_rgb(226, 232, 240)
-                        },
+                        crate::ui::theme::current().border,
                     )),
             )
             .show(ctx, |ui| {
@@ -2858,11 +2555,7 @@ impl eframe::App for QuickGitApp {
                         } else {
                             ui.add_space(14.0);
                             egui::Frame::none()
-                                .fill(if dark {
-                                    egui::Color32::from_rgb(28, 32, 40)
-                                } else {
-                                    egui::Color32::from_rgb(236, 240, 246)
-                                })
+                                .fill(crate::ui::theme::current().card)
                                 .rounding(egui::Rounding::same(10.0_f32))
                                 .inner_margin(12.0_f32)
                                 .show(ui, |ui| {
@@ -2891,11 +2584,7 @@ impl eframe::App for QuickGitApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(if dark {
-                        egui::Color32::from_rgb(20, 22, 28)
-                    } else {
-                        egui::Color32::from_rgb(246, 248, 250)
-                    })
+                    .fill(crate::ui::theme::current().bg)
                     .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32)),
             )
             .show(ctx, |ui| match self.panel {
@@ -4454,8 +4143,53 @@ impl QuickGitApp {
             });
     }
 
+    fn ui_theme_picker(&mut self, ui: &mut egui::Ui) {
+        use crate::ui::theme::CHOICES;
+        let current = CHOICES
+            .iter()
+            .find(|t| t.id == self.prefs.color_style)
+            .map_or("System accent", |t| t.name);
+        let mut picked = None;
+        ui.label("Theme");
+        // Beside the drop-down: egui closes a combo popup on any click inside it.
+        ui.add(egui::TextEdit::singleline(&mut self.theme_search).hint_text("Search themes"));
+        egui::ComboBox::from_id_salt("theme_picker")
+            .selected_text(current)
+            .width(260.0)
+            .height(360.0)
+            .show_ui(ui, |ui| {
+                let needle = self.theme_search.to_lowercase();
+                for t in CHOICES {
+                    let hidden = if self.prefs.dark {
+                        t.light_only
+                    } else {
+                        t.dark_only
+                    };
+                    let matches = t.name.to_lowercase().contains(&needle)
+                        || t.category.to_lowercase().contains(&needle);
+                    if hidden || !matches {
+                        continue;
+                    }
+                    let selected = t.id == self.prefs.color_style;
+                    if ui.selectable_label(selected, t.name).clicked() {
+                        picked = Some(t.id);
+                    }
+                }
+            });
+        if let Some(id) = picked {
+            self.prefs.color_style = id.to_string();
+            if let Err(error) = self.prefs.save() {
+                self.set_error(format!("Could not save theme: {error}"));
+            }
+        }
+    }
+
     fn ui_settings(&mut self, ui: &mut egui::Ui) {
         Self::page_title(ui, "Settings", self.prefs.dark);
+        self.ui_theme_picker(ui);
+        if ui.button("View app log").clicked() {
+            self.panel = Panel::AppLog;
+        }
         ui.label("Layout");
         ui.label("Choose how QuickGit is arranged. Your choice is saved and applies immediately.");
         ui.horizontal(|ui| {
@@ -5077,7 +4811,7 @@ impl QuickGitApp {
 
     fn actions_step_row(
         ui: &mut egui::Ui,
-        dark: bool,
+        _dark: bool,
         step_name: &str,
         status: Option<&str>,
         conclusion: Option<&str>,
@@ -5085,11 +4819,7 @@ impl QuickGitApp {
     ) {
         let (icon, color, label) = Self::actions_status_visual(status, conclusion);
         let running = status == Some("in_progress");
-        let rail = if dark {
-            egui::Color32::from_rgb(50, 58, 72)
-        } else {
-            egui::Color32::from_rgb(210, 216, 228)
-        };
+        let rail = crate::ui::theme::current().border;
         ui.horizontal(|ui| {
             // Timeline rail + node
             let (rail_rect, _) =
@@ -5122,10 +4852,8 @@ impl QuickGitApp {
                 egui::RichText::new(format!("{icon}  {step_name}"))
                     .color(if running {
                         color
-                    } else if dark {
-                        egui::Color32::from_rgb(220, 226, 236)
                     } else {
-                        egui::Color32::from_rgb(30, 36, 48)
+                        crate::ui::theme::current().text
                     })
                     .strong()
                     .size(13.0_f32),
@@ -5429,22 +5157,14 @@ impl QuickGitApp {
                                 })
                                 .collect();
                             for (name, status, conclusion, steps) in job_rows {
-                                let job_bg = if dark {
-                                    egui::Color32::from_rgb(24, 28, 36)
-                                } else {
-                                    egui::Color32::from_rgb(245, 247, 250)
-                                };
+                                let job_bg = crate::ui::theme::current().card;
                                 egui::Frame::none()
                                     .fill(job_bg)
                                     .rounding(egui::Rounding::same(8.0_f32))
                                     .inner_margin(egui::Margin::symmetric(12.0_f32, 10.0_f32))
                                     .stroke(egui::Stroke::new(
                                         1.0_f32,
-                                        if dark {
-                                            egui::Color32::from_rgb(42, 50, 64)
-                                        } else {
-                                            egui::Color32::from_rgb(220, 226, 236)
-                                        },
+                                        crate::ui::theme::current().border,
                                     ))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
@@ -5928,7 +5648,8 @@ pub fn run_gui() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0_f32, 720.0_f32])
             .with_title("QuickGitRust")
-            .with_app_id("quickgit-rust"),
+            .with_app_id("quickgit-rust")
+            .with_decorations(!crate::prefs::Prefs::load().chromebook_mode),
         ..Default::default()
     };
     eframe::run_native(
