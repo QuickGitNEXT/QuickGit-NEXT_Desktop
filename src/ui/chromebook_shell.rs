@@ -364,10 +364,16 @@ pub fn title_bar_with_header(
                 |ui| {
                     ui.set_clip_rect(left);
                     if ph.has_back
-                        && ui
-                            .button(egui::RichText::new("←").size(15.0).color(pal.text))
-                            .on_hover_text("Back")
-                            .clicked()
+                        && crate::ui::chrome_icons::chrome_icon_button(
+                            ui,
+                            crate::ui::chrome_icons::ChromeIcon::Back,
+                            28.0,
+                            "Back",
+                            false,
+                            true,
+                            pal.accent,
+                        )
+                        .clicked()
                     {
                         out = Some(ShellAction::Back);
                     }

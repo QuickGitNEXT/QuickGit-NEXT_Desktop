@@ -7090,12 +7090,16 @@ impl QuickGitApp {
         let finished = status == "completed";
 
         ui.horizontal(|ui| {
-            if ui
-                .add(
-                    egui::Button::new(egui::RichText::new("←").size(16.0))
-                        .fill(egui::Color32::TRANSPARENT),
-                )
-                .clicked()
+            if crate::ui::chrome_icons::chrome_icon_button(
+                ui,
+                crate::ui::chrome_icons::ChromeIcon::Back,
+                28.0,
+                "Back",
+                false,
+                true,
+                pal.accent,
+            )
+            .clicked()
             {
                 self.watched_run_id = None;
                 self.watched_run = None;
@@ -7959,7 +7963,17 @@ impl QuickGitApp {
                 if let Some(r) = self.releases.iter().find(|x| x.id == rid).cloned() {
                     let title = r.name.clone().unwrap_or_else(|| r.tag_name.clone());
                     ui.horizontal(|ui| {
-                        if ui.button("←").clicked() {
+                        if crate::ui::chrome_icons::chrome_icon_button(
+                            ui,
+                            crate::ui::chrome_icons::ChromeIcon::Back,
+                            28.0,
+                            "Back",
+                            false,
+                            true,
+                            pal.accent,
+                        )
+                        .clicked()
+                        {
                             self.release_detail_id = None;
                         }
                         ui.label(egui::RichText::new(&title).strong().size(16.0));

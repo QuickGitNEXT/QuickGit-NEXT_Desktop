@@ -6,6 +6,8 @@ pub enum ChromeIcon {
     Home,
     Menu,
     Close,
+    /// Material-style ArrowBack (matches Kotlin Icons.Default.ArrowBack).
+    Back,
     Refresh,
     Status,
     Branches,
@@ -80,6 +82,24 @@ pub fn paint_chrome_icon(
             );
             painter.line_segment(
                 [egui::pos2(c.x + d, c.y - d), egui::pos2(c.x - d, c.y + d)],
+                stroke,
+            );
+        }
+        // Material ArrowBack: shaft + V-shaped head pointing left.
+        ChromeIcon::Back => {
+            let left = c.x - r * 0.55_f32;
+            let right = c.x + r * 0.55_f32;
+            let head = r * 0.42_f32;
+            // Horizontal shaft
+            painter.line_segment([egui::pos2(left, c.y), egui::pos2(right, c.y)], stroke);
+            // Arrow head
+            paint_polyline(
+                painter,
+                vec![
+                    egui::pos2(left + head, c.y - head),
+                    egui::pos2(left, c.y),
+                    egui::pos2(left + head, c.y + head),
+                ],
                 stroke,
             );
         }
