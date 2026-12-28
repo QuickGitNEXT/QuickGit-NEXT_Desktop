@@ -5,7 +5,7 @@ name: 🚀 Package and Release
 #   version input:  2.4.9
 #   tag:            V2.4.9D
 #   release title:  QuickGitNEXT 2.4.9 Desktop
-# Release notes list commits since the previous Kotlin/Desktop (V*D) tag.
+# Release notes list only commits since the previous Desktop tag (V*D).
 
 on:
   push:
@@ -91,28 +91,22 @@ jobs:
           echo "do_release=${DO_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "Using version=${VER} tag=${TAG} title=${TITLE} do_release=${DO_RELEASE}"
 
-      - name: Changelog since last Kotlin / Desktop release
+      - name: Changelog since last Desktop release
         id: changelog
         shell: bash
         run: |
           set -euo pipefail
           TAG="${{ steps.set.outputs.tag }}"
-          # Prefer previous V*D (Kotlin Desktop) tag; fall back to any prior tag.
+          # Only Desktop release tags: V{version}D (no v* / other fallbacks).
           PREV="$(git tag -l 'V*D' --sort=-v:refname | grep -v "^${TAG}$" | head -n1 || true)"
-          if [ -z "$PREV" ]; then
-            PREV="$(git tag -l 'D*' --sort=-v:refname | grep -v "^${TAG}$" | head -n1 || true)"
-          fi
-          if [ -z "$PREV" ]; then
-            PREV="$(git tag -l 'v*' --sort=-v:refname | head -n1 || true)"
-          fi
           {
             echo "changelog<<CHANGELOG_EOF"
             echo "## What's changed"
             echo ""
-            echo "Rust rewrite of QuickGitNEXT Desktop (replaces the previous Kotlin desktop build)."
+            echo "Rust QuickGitNEXT Desktop build."
             echo ""
             if [ -n "$PREV" ]; then
-              echo "Commits since last Kotlin/Desktop release \`${PREV}\`:"
+              echo "Commits since last Desktop release \`${PREV}\`:"
               echo ""
               LOG="$(git log "${PREV}..HEAD" --pretty=format:'- %s (%h)' --no-merges || true)"
               if [ -n "$LOG" ]; then
@@ -124,14 +118,12 @@ jobs:
               COUNT="$(git rev-list --count "${PREV}..HEAD" --no-merges 2>/dev/null || echo 0)"
               echo "_${COUNT} commit(s) since ${PREV}_"
             else
-              echo "First tagged Desktop-style release (no previous V*D / v* tag found)."
-              echo ""
-              git log -30 --pretty=format:'- %s (%h)' --no-merges || true
+              echo "_No previous Desktop release tag (V*D) found — changelog starts here._"
               echo ""
             fi
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
-          echo "Previous Kotlin/Desktop tag: ${PREV:-none}"
+          echo "Previous Desktop tag: ${PREV:-none}"
 
   # ---------- Debian .deb ----------
   deb:
