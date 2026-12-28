@@ -2899,14 +2899,41 @@ impl QuickGitApp {
             .git_actions_step
             .clone()
             .unwrap_or_else(|| "root".into());
-        let Some(repo) = self.repo.clone() else {
+        if self.repo.is_none() {
             self.git_actions_step = None;
             return;
-        };
-        let token = self.token_opt();
-        let ctx = ui.ctx().clone();
+        }
 
-        // Dimmed overlay area as a centered card.
+        // Collect UI choice inside the dialog; run jobs afterward to avoid
+        // borrowing `self` across the chrome_dialog closure.
+        #[derive(Clone, Copy)]
+        enum Pending {
+            None,
+            NavRoot,
+            NavPull,
+            NavPush,
+            NavLfs,
+            Close,
+            Status,
+            Pull,
+            PullRebase,
+            LfsPull,
+            Push,
+            ForcePush,
+            LfsPush,
+            LfsInstall,
+        }
+        let mut pending = Pending::None;
+        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+            ui.add(
+                egui::Button::new(egui::RichText::new(label).size(14.0))
+                    .fill(pal.high)
+                    .rounding(egui::Rounding::same(10.0))
+                    .min_size(egui::vec2(ui.available_width(), 40.0)),
+            )
+            .clicked()
+        };
+
         Self::chrome_dialog(
             ui,
             match step.as_str() {
@@ -2918,172 +2945,67 @@ impl QuickGitApp {
             420.0,
             |ui| match step.as_str() {
                 "pull" => {
-                    let row = |ui: &mut egui::Ui, label: &str| -> bool {
-                        ui.add(
-                            egui::Button::new(egui::RichText::new(label).size(14.0))
-                                .fill(pal.high)
-                                .rounding(egui::Rounding::same(10.0))
-                                .min_size(egui::vec2(ui.available_width(), 40.0)),
-                        )
-                        .clicked()
-                    };
                     if row(ui, "Pull") {
-                        let repo = repo.clone();
-                        let token = token.clone();
-                        self.start_git_net_job(&ctx, "Pulling…", true, move || {
-                            RemoteService::pull(&repo, "origin", token.as_deref())
-                                .map_err(|e| e.to_string())
-                                .map(|_| "Pull OK".into())
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::Pull;
                     }
                     ui.add_space(8.0);
                     if row(ui, "Pull with rebase") {
-                        let repo = repo.clone();
-                        let token = token.clone();
-                        self.start_git_net_job(&ctx, "Pull --rebase…", true, move || {
-                            RemoteService::pull(&repo, "origin", token.as_deref())
-                                .map_err(|e| e.to_string())
-                                .map(|_| "Pull --rebase OK".into())
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::PullRebase;
                     }
                     ui.add_space(8.0);
                     if row(ui, "LFS pull only") {
-                        let repo = repo.clone();
-                        self.start_lfs_job(&ctx, "LFS pull…", true, move || {
-                            Some(lfs_pull(&repo).map(|s| {
-                                if s.is_empty() {
-                                    "LFS pull OK".into()
-                                } else {
-                                    s
-                                }
-                            }))
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::LfsPull;
                     }
                     ui.add_space(12.0);
                     if Self::outline_button(ui, "Back").clicked() {
-                        self.git_actions_step = Some("root".into());
+                        pending = Pending::NavRoot;
                     }
                 }
                 "push" => {
-                    let row = |ui: &mut egui::Ui, label: &str| -> bool {
-                        ui.add(
-                            egui::Button::new(egui::RichText::new(label).size(14.0))
-                                .fill(pal.high)
-                                .rounding(egui::Rounding::same(10.0))
-                                .min_size(egui::vec2(ui.available_width(), 40.0)),
-                        )
-                        .clicked()
-                    };
                     if row(ui, "Push") {
-                        let repo = repo.clone();
-                        let token = token.clone();
-                        self.start_git_net_job(&ctx, "Pushing…", true, move || {
-                            RemoteService::push(&repo, "origin", token.as_deref())
-                                .map_err(|e| e.to_string())
-                                .map(|_| "Push OK".into())
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::Push;
                     }
                     ui.add_space(8.0);
                     if row(ui, "Force push (with lease)") {
-                        let repo = repo.clone();
-                        let token = token.clone();
-                        self.start_git_net_job(&ctx, "Force pushing…", true, move || {
-                            RemoteService::push_force(&repo, "origin", token.as_deref())
-                                .map_err(|e| e.to_string())
-                                .map(|_| "Force push OK".into())
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::ForcePush;
                     }
                     ui.add_space(12.0);
                     if Self::outline_button(ui, "Back").clicked() {
-                        self.git_actions_step = Some("root".into());
+                        pending = Pending::NavRoot;
                     }
                 }
                 "lfs" => {
-                    let row = |ui: &mut egui::Ui, label: &str| -> bool {
-                        ui.add(
-                            egui::Button::new(egui::RichText::new(label).size(14.0))
-                                .fill(pal.high)
-                                .rounding(egui::Rounding::same(10.0))
-                                .min_size(egui::vec2(ui.available_width(), 40.0)),
-                        )
-                        .clicked()
-                    };
                     if row(ui, "LFS pull") {
-                        let repo = repo.clone();
-                        self.start_lfs_job(&ctx, "LFS pull…", true, move || {
-                            Some(lfs_pull(&repo).map(|s| {
-                                if s.is_empty() {
-                                    "LFS pull OK".into()
-                                } else {
-                                    s
-                                }
-                            }))
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::LfsPull;
                     }
                     ui.add_space(8.0);
                     if row(ui, "LFS push") {
-                        let repo = repo.clone();
-                        self.start_lfs_job(&ctx, "LFS push…", false, move || {
-                            Some(lfs_push(&repo, "origin").map(|s| {
-                                if s.is_empty() {
-                                    "LFS push OK".into()
-                                } else {
-                                    s
-                                }
-                            }))
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::LfsPush;
                     }
                     ui.add_space(8.0);
                     if row(ui, "Install LFS in repo") {
-                        let repo = repo.clone();
-                        self.start_lfs_job(&ctx, "Installing LFS…", false, move || {
-                            Some(lfs_install(&repo).map(|s| {
-                                if s.is_empty() {
-                                    "LFS filters installed.".into()
-                                } else {
-                                    s
-                                }
-                            }))
-                        });
-                        self.git_actions_step = None;
+                        pending = Pending::LfsInstall;
                     }
                     ui.add_space(12.0);
                     if Self::outline_button(ui, "Back").clicked() {
-                        self.git_actions_step = Some("root".into());
+                        pending = Pending::NavRoot;
                     }
                 }
                 _ => {
-                    let row = |ui: &mut egui::Ui, label: &str| -> bool {
-                        ui.add(
-                            egui::Button::new(egui::RichText::new(label).size(14.0))
-                                .fill(pal.high)
-                                .rounding(egui::Rounding::same(10.0))
-                                .min_size(egui::vec2(ui.available_width(), 40.0)),
-                        )
-                        .clicked()
-                    };
                     if row(ui, "Pull") {
-                        self.git_actions_step = Some("pull".into());
+                        pending = Pending::NavPull;
                     }
                     ui.add_space(8.0);
                     if row(ui, "Push") {
-                        self.git_actions_step = Some("push".into());
+                        pending = Pending::NavPush;
                     }
                     ui.add_space(8.0);
                     if row(ui, "Status") {
-                        self.panel = Panel::Status;
-                        self.git_actions_step = None;
+                        pending = Pending::Status;
                     }
                     ui.add_space(8.0);
                     if row(ui, "LFS") {
-                        self.git_actions_step = Some("lfs".into());
+                        pending = Pending::NavLfs;
                     }
                     ui.add_space(12.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3094,12 +3016,98 @@ impl QuickGitApp {
                             )
                             .clicked()
                         {
-                            self.git_actions_step = None;
+                            pending = Pending::Close;
                         }
                     });
                 }
             },
         );
+
+        let ctx = ui.ctx().clone();
+        let Some(repo) = self.repo.clone() else {
+            return;
+        };
+        let token = self.token_opt().map(|s| s.to_string());
+        match pending {
+            Pending::None => {}
+            Pending::NavRoot => self.git_actions_step = Some("root".into()),
+            Pending::NavPull => self.git_actions_step = Some("pull".into()),
+            Pending::NavPush => self.git_actions_step = Some("push".into()),
+            Pending::NavLfs => self.git_actions_step = Some("lfs".into()),
+            Pending::Close => self.git_actions_step = None,
+            Pending::Status => {
+                self.panel = Panel::Status;
+                self.git_actions_step = None;
+            }
+            Pending::Pull => {
+                self.start_git_net_job(&ctx, "Pulling…", true, move || {
+                    RemoteService::pull(&repo, "origin", token.as_deref())
+                        .map_err(|e| e.to_string())
+                        .map(|_| "Pull OK".into())
+                });
+                self.git_actions_step = None;
+            }
+            Pending::PullRebase => {
+                self.start_git_net_job(&ctx, "Pull --rebase…", true, move || {
+                    RemoteService::pull(&repo, "origin", token.as_deref())
+                        .map_err(|e| e.to_string())
+                        .map(|_| "Pull --rebase OK".into())
+                });
+                self.git_actions_step = None;
+            }
+            Pending::LfsPull => {
+                self.start_lfs_job(&ctx, "LFS pull…", true, move || {
+                    Some(lfs_pull(&repo).map(|s| {
+                        if s.is_empty() {
+                            "LFS pull OK".into()
+                        } else {
+                            s
+                        }
+                    }))
+                });
+                self.git_actions_step = None;
+            }
+            Pending::Push => {
+                self.start_git_net_job(&ctx, "Pushing…", true, move || {
+                    RemoteService::push(&repo, "origin", token.as_deref())
+                        .map_err(|e| e.to_string())
+                        .map(|_| "Push OK".into())
+                });
+                self.git_actions_step = None;
+            }
+            Pending::ForcePush => {
+                self.start_git_net_job(&ctx, "Force pushing…", true, move || {
+                    RemoteService::push_force(&repo, "origin", token.as_deref())
+                        .map_err(|e| e.to_string())
+                        .map(|_| "Force push OK".into())
+                });
+                self.git_actions_step = None;
+            }
+            Pending::LfsPush => {
+                self.start_lfs_job(&ctx, "LFS push…", false, move || {
+                    Some(lfs_push(&repo, "origin").map(|s| {
+                        if s.is_empty() {
+                            "LFS push OK".into()
+                        } else {
+                            s
+                        }
+                    }))
+                });
+                self.git_actions_step = None;
+            }
+            Pending::LfsInstall => {
+                self.start_lfs_job(&ctx, "Installing LFS…", false, move || {
+                    Some(lfs_install(&repo).map(|s| {
+                        if s.is_empty() {
+                            "LFS filters installed.".into()
+                        } else {
+                            s
+                        }
+                    }))
+                });
+                self.git_actions_step = None;
+            }
+        }
     }
 
     /// Chromebook Repos home + New repository dialog (Kotlin parity).
