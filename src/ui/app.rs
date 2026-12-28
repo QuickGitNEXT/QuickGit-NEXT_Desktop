@@ -824,20 +824,23 @@ impl QuickGitApp {
         self.history_selected_id = Some(id.clone());
         self.history_tree_dir.clear();
         self.history_file_view = None;
-        if let Some(repo) = self.repo.as_ref() {
-            match HistoryService::list_changes(repo, &id) {
-                Ok(c) => self.history_changes = c,
-                Err(e) => {
-                    self.history_changes.clear();
-                    self.set_error(e.to_string());
-                }
+        let Some(repo) = self.repo.clone() else {
+            return;
+        };
+        let changes = HistoryService::list_changes(&repo, &id);
+        let tree = HistoryService::list_tree(&repo, &id, "");
+        match changes {
+            Ok(c) => self.history_changes = c,
+            Err(e) => {
+                self.history_changes.clear();
+                self.set_error(e.to_string());
             }
-            match HistoryService::list_tree(repo, &id, "") {
-                Ok(t) => self.history_tree_entries = t,
-                Err(e) => {
-                    self.history_tree_entries.clear();
-                    self.set_error(e.to_string());
-                }
+        }
+        match tree {
+            Ok(t) => self.history_tree_entries = t,
+            Err(e) => {
+                self.history_tree_entries.clear();
+                self.set_error(e.to_string());
             }
         }
     }
@@ -5614,18 +5617,21 @@ impl QuickGitApp {
         }
         if let Some(dir) = tree_nav {
             self.history_tree_dir = dir;
-            if let (Some(repo), Some(sid)) = (self.repo.as_ref(), self.history_selected_id.clone())
+            if let (Some(repo), Some(sid)) =
+                (self.repo.clone(), self.history_selected_id.clone())
             {
-                match HistoryService::list_tree(repo, &sid, &self.history_tree_dir) {
+                let tree_dir = self.history_tree_dir.clone();
+                match HistoryService::list_tree(&repo, &sid, &tree_dir) {
                     Ok(t) => self.history_tree_entries = t,
                     Err(e) => self.set_error(e.to_string()),
                 }
             }
         }
         if let Some(path) = open_file {
-            if let (Some(repo), Some(sid)) = (self.repo.as_ref(), self.history_selected_id.clone())
+            if let (Some(repo), Some(sid)) =
+                (self.repo.clone(), self.history_selected_id.clone())
             {
-                match HistoryService::read_file(repo, &sid, &path) {
+                match HistoryService::read_file(&repo, &sid, &path) {
                     Ok(content) => self.history_file_view = Some((path, content)),
                     Err(e) => self.set_error(e.to_string()),
                 }
