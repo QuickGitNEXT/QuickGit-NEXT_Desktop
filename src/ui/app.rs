@@ -8427,12 +8427,17 @@ pub fn run_gui() -> eframe::Result<()> {
     // app_id / WM_CLASS must match StartupWMClass in the .desktop file so the
     // panel (Cinnamon, GNOME, etc.) groups the window with the pinned launcher
     // instead of showing a second icon.
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon-rust.png")).ok();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1100.0_f32, 720.0_f32])
+        .with_title("QuickGitRust")
+        .with_app_id("quickgit-rust")
+        .with_decorations(!crate::prefs::Prefs::load().chromebook_mode);
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0_f32, 720.0_f32])
-            .with_title("QuickGitRust")
-            .with_app_id("quickgit-rust")
-            .with_decorations(!crate::prefs::Prefs::load().chromebook_mode),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(

@@ -265,7 +265,8 @@ pub fn watermark(ctx: &egui::Context) {
     let texture = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         Some(t) => t,
         None => {
-            let bytes = include_bytes!("../../desktop/src/jvmMain/resources/icon.png");
+            // QuickGitNext mark with "rust" under the logo (Rust desktop branding).
+            let bytes = include_bytes!("../../assets/icon-rust.png");
             let Ok(icon) = eframe::icon_data::from_png_bytes(bytes) else {
                 return;
             };
