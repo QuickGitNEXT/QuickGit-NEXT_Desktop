@@ -1,4 +1,4 @@
-//! QuickGitRust library — shared Git and feature APIs for the CLI and future GUI.
+//! QuickGitNext library — shared Git and feature APIs for the CLI and future GUI.
 
 pub mod features;
 pub mod git;

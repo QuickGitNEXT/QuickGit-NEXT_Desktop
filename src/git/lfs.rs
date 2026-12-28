@@ -78,15 +78,15 @@ fn candidate_lfs_dirs() -> Vec<PathBuf> {
         if let Some(parent) = exe.parent() {
             dirs.push(parent.to_path_buf());
             if let Some(usr) = parent.parent() {
-                dirs.push(usr.join("lib").join("quickgit-rust").join("bin"));
+                dirs.push(usr.join("lib").join("quickgitnext").join("bin"));
             }
         }
     }
 
     #[cfg(not(windows))]
     {
-        dirs.push(PathBuf::from("/usr/lib/quickgit-rust/bin"));
-        dirs.push(PathBuf::from("/usr/local/lib/quickgit-rust/bin"));
+        dirs.push(PathBuf::from("/usr/lib/quickgitnext/bin"));
+        dirs.push(PathBuf::from("/usr/local/lib/quickgitnext/bin"));
     }
 
     // Next to Git for Windows / system git (git looks here for git-lfs)
@@ -343,7 +343,7 @@ fn child_path_env() -> OsString {
 fn git_command() -> Result<Command, RepoError> {
     let git = find_git_binary().ok_or_else(|| {
         RepoError::Msg(
-            "Git was not found. Install Git and restart QuickGitRust \
+            "Git was not found. Install Git and restart QuickGitNext \
 (https://git-scm.com), or ensure `git` is on your PATH."
                 .into(),
         )
@@ -409,7 +409,7 @@ fn download_lfs_to_config() -> Result<PathBuf, RepoError> {
         .build();
     let resp = agent
         .get(&url)
-        .set("User-Agent", "QuickGitRust")
+        .set("User-Agent", "QuickGitNext")
         .call()
         .map_err(|e| RepoError::Msg(format!("download git-lfs: {e}")))?;
     if !(200..300).contains(&resp.status()) {

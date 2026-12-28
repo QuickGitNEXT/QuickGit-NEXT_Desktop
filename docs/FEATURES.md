@@ -1,6 +1,6 @@
-# QuickGitRust feature map vs QuickGit-NEXT
+# QuickGitNext feature map vs QuickGit-NEXT
 
-| QuickGit-NEXT area | QuickGitRust status |
+| QuickGit-NEXT area | QuickGitNext status |
 |--------------------|---------------------|
 | Open / discover repo | CLI + GUI |
 | Status / changes | CLI + GUI |

@@ -256,7 +256,7 @@ impl GitHubClient {
         ureq::AgentBuilder::new()
             .timeout_read(Duration::from_secs(30))
             .timeout_write(Duration::from_secs(15))
-            .user_agent("QuickGitRust/0.3 (GitHub client)")
+            .user_agent("QuickGitNext/3.0 (GitHub client)")
             .build()
     }
 
@@ -762,7 +762,7 @@ impl GitHubClient {
             .get(url)
             .set("Authorization", &format!("Bearer {}", self.token))
             .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", "QuickGitRust/0.3")
+            .set("User-Agent", "QuickGitNext/3.0")
             .call()
             .map_err(|e| GitHubError::Http(e.to_string()))?;
         let status = resp.status();

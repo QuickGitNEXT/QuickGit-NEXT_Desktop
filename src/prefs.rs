@@ -52,7 +52,7 @@ impl Prefs {
     pub fn config_dir() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("QuickGitRust")
+            .join("QuickGitNext")
     }
 
     /// Writable base directory for clones when the user has not set one.
@@ -78,14 +78,14 @@ impl Prefs {
             .unwrap_or_else(Self::default_clone_base)
     }
 
-    /// Platform Downloads folder / QuickGitRust (created on demand).
-    /// Windows: %USERPROFILE%\Downloads\QuickGitRust
-    /// Linux:   ~/Downloads/QuickGitRust
+    /// Platform Downloads folder / QuickGitNext (created on demand).
+    /// Windows: %USERPROFILE%\Downloads\QuickGitNext
+    /// Linux:   ~/Downloads/QuickGitNext
     pub fn downloads_dir() -> PathBuf {
         let base = dirs::download_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
-        let dir = base.join("QuickGitRust");
+        let dir = base.join("QuickGitNext");
         let _ = fs::create_dir_all(&dir);
         dir
     }

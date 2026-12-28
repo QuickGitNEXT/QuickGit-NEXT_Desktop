@@ -1,4 +1,4 @@
-//! QuickGitRust — graphical Git client with CLI compatibility.
+//! QuickGitNext — graphical Git client with CLI compatibility.
 
 // Hide the console window for release GUI launches on Windows (Start Menu / Desktop).
 // Debug builds keep a console for logs. CLI from an existing terminal still works via PATH.
@@ -6,20 +6,20 @@
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use quickgit_rust::features::{
+use quickgitnext::features::{
     BranchService, CloneService, CommitService, DiffService, HistoryService, RemoteService,
     StashService, StatusService, TagService,
 };
-use quickgit_rust::git::OpenRepo;
-use quickgit_rust::prefs::Prefs;
-use quickgit_rust::ui;
+use quickgitnext::git::OpenRepo;
+use quickgitnext::prefs::Prefs;
+use quickgitnext::ui;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "quickgit-rust",
+    name = "quickgitnext",
     version,
-    about = "QuickGitRust — native graphical Git client (Rust rewrite of QuickGit)"
+    about = "QuickGitNext — native graphical Git client (Rust rewrite of QuickGit)"
 )]
 struct Cli {
     #[command(subcommand)]

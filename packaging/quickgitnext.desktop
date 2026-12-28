@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=QuickGitNext
+GenericName=Git Client
+Comment=A GitHub Desktop-style git client for Linux, Windows and macOS
+Exec=quickgitnext
+Icon=quickgitnext
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=git;vcs;quickgit;
+StartupNotify=true
+# Must match eframe with_app_id / WM_CLASS and Kotlin packageName.
+StartupWMClass=quickgitnext

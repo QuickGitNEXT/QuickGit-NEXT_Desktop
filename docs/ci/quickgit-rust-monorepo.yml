@@ -1,16 +1,16 @@
-# Copy to QuickGit-NEXT/.github/workflows/quickgit-rust.yml if nesting this crate.
-name: QuickGitRust
+# Copy to QuickGit-NEXT/.github/workflows/quickgitnext.yml if nesting this crate.
+name: QuickGitNext
 
 on:
   push:
-    paths: ["QuickGitRust/**", ".github/workflows/quickgit-rust.yml"]
+    paths: ["QuickGitNext/**", ".github/workflows/quickgitnext.yml"]
   pull_request:
-    paths: ["QuickGitRust/**", ".github/workflows/quickgit-rust.yml"]
+    paths: ["QuickGitNext/**", ".github/workflows/quickgitnext.yml"]
   workflow_dispatch:
 
 defaults:
   run:
-    working-directory: QuickGitRust
+    working-directory: QuickGitNext
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,12 +27,12 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: QuickGitRust
+          workspaces: QuickGitNext
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo build --release
       - uses: actions/upload-artifact@v4
         with:
-          name: quickgit-rust-linux
-          path: QuickGitRust/target/release/quickgit-rust
+          name: quickgitnext-linux
+          path: QuickGitNext/target/release/quickgitnext

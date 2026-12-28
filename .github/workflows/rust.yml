@@ -63,8 +63,8 @@ jobs:
       - name: 🚀 Smoke CLI
         shell: bash
         run: |
-          BIN=target/release/quickgit-rust
-          if [[ "${{ runner.os }}" == "Windows" ]]; then BIN=target/release/quickgit-rust.exe; fi
+          BIN=target/release/quickgitnext
+          if [[ "${{ runner.os }}" == "Windows" ]]; then BIN=target/release/quickgitnext.exe; fi
           ./scripts/ci-run.sh smoke "$BIN" about
           ./scripts/ci-run.sh smoke-help "$BIN" --help
 
@@ -72,10 +72,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: quickgit-rust-${{ matrix.os }}
+          name: quickgitnext-${{ matrix.os }}
           path: |
-            target/release/quickgit-rust
-            target/release/quickgit-rust.exe
+            target/release/quickgitnext
+            target/release/quickgitnext.exe
           if-no-files-found: warn
 
       - name: 🧾 Job summary
@@ -408,7 +408,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "# 🧪 QuickGitRust CI"
+            echo "# 🧪 QuickGitNext CI"
             echo ""
             echo "| Job | Result |"
             echo "|-----|--------|"

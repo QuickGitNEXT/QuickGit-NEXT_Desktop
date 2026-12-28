@@ -1,4 +1,4 @@
-//! QuickGitRust graphical application — main windows and feature panels.
+//! QuickGitNext graphical application — main windows and feature panels.
 
 use crate::features::{
     BranchService, CloneService, CommitService, DiffService, HistoryService, RemoteService,
@@ -456,7 +456,7 @@ impl Default for QuickGitApp {
             app.cred_git_email_input = e;
         }
         // Stay on Home; user opens a repo explicitly so repo tools stay hidden until then.
-        app.app_log_push("QuickGitRust started");
+        app.app_log_push("QuickGitNext started");
         app
     }
 }
@@ -4353,7 +4353,7 @@ impl QuickGitApp {
             ui.horizontal(|ui| {
                 if ui
                     .button("Install Git LFS")
-                    .on_hover_text("Downloads git-lfs into the QuickGitRust config folder and adds it to PATH for this app")
+                    .on_hover_text("Downloads git-lfs into the QuickGitNext config folder and adds it to PATH for this app")
                     .clicked()
                 {
                     self.start_lfs_job(&ctx, "Downloading and installing Git LFS…", false, || {
@@ -4649,7 +4649,7 @@ impl QuickGitApp {
                     }
                 }
                 if ui.button("Stash push").clicked() {
-                    match StashService::push(&repo, Some("QuickGitRust stash")) {
+                    match StashService::push(&repo, Some("QuickGitNext stash")) {
                         Ok(()) => {
                             self.set_status("Stash saved.");
                             self.refresh_stash();
@@ -4924,7 +4924,7 @@ impl QuickGitApp {
                     }
                 }
                 if Self::outline_button(ui, "Stash push").clicked() {
-                    match StashService::push(repo, Some("QuickGitRust stash")) {
+                    match StashService::push(repo, Some("QuickGitNext stash")) {
                         Ok(()) => {
                             self.set_status("Stash saved.");
                             self.refresh_stash();
@@ -5748,7 +5748,7 @@ impl QuickGitApp {
                 self.app_log.clear();
             }
             if ui.button("Download log…").clicked() {
-                let path = Prefs::download_path("quickgit-rust.log");
+                let path = Prefs::download_path("quickgitnext.log");
                 let body = self.app_log.join(
                     "
 ",
@@ -6072,7 +6072,7 @@ impl QuickGitApp {
         ui.add_space(12.0);
         ui.label(format!("Config: {}", Prefs::path().display()));
         ui.label(format!("Version: {}", env!("CARGO_PKG_VERSION")));
-        ui.label("QuickGitRust — graphical rewrite foundation of QuickGit-NEXT.");
+        ui.label("QuickGitNext — graphical rewrite foundation of QuickGit-NEXT.");
     }
 
     fn ui_profile(&mut self, ui: &mut egui::Ui) {
@@ -8544,8 +8544,8 @@ pub fn run_gui() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon-rust.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1100.0_f32, 720.0_f32])
-        .with_title("QuickGitRust")
-        .with_app_id("quickgit-rust")
+        .with_title("QuickGitNext")
+        .with_app_id("quickgitnext")
         .with_decorations(!crate::prefs::Prefs::load().chromebook_mode);
     if let Some(icon) = icon {
         viewport = viewport.with_icon(icon);
@@ -8555,7 +8555,7 @@ pub fn run_gui() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "quickgit-rust",
+        "quickgitnext",
         options,
         Box::new(|_cc| Ok(Box::new(QuickGitApp::default()))),
     )

@@ -34,7 +34,7 @@ mod linux {
     const SOFTWARE: u8 = 2;
 
     fn log_path() -> Option<PathBuf> {
-        Some(dirs::cache_dir()?.join("quickgit-rust").join("startup.log"))
+        Some(dirs::cache_dir()?.join("quickgitnext").join("startup.log"))
     }
 
     /// Best effort: logging must never be the reason the app fails to start.

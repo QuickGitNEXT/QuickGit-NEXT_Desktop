@@ -17,7 +17,7 @@ impl StashService {
     pub fn push(repo: &OpenRepo, message: Option<&str>) -> Result<(), RepoError> {
         let mut repo = git2::Repository::open(&repo.path)?;
         let sig = repo.signature()?;
-        let msg = message.unwrap_or("QuickGitRust stash");
+        let msg = message.unwrap_or("QuickGitNext stash");
         repo.stash_save(&sig, msg, None)?;
         Ok(())
     }
