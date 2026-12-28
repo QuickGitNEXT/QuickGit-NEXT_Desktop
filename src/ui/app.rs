@@ -186,6 +186,8 @@ struct QuickGitApp {
     new_branch_name: String,
     /// Chromebook "New repository" dialog fields.
     show_new_repo: bool,
+    /// Chromebook: centered Add remote dialog from Branches.
+    show_add_remote: bool,
     new_repo_name: String,
     new_repo_branch: String,
     new_repo_on_github: bool,
@@ -331,6 +333,7 @@ impl Default for QuickGitApp {
             commit_message: String::new(),
             new_branch_name: String::new(),
             show_new_repo: false,
+            show_add_remote: false,
             new_repo_name: String::new(),
             new_repo_branch: "main".into(),
             new_repo_on_github: false,
@@ -4921,6 +4924,103 @@ impl QuickGitApp {
         });
     }
 
+    /// Centered Add remote dialog (name + URL + Add remote / Cancel).
+    fn ui_add_remote_dialog(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let mut close = false;
+        let mut do_add = false;
+        let screen = ui.ctx().screen_rect();
+
+        egui::Area::new(egui::Id::new("add_remote_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                ui.painter()
+                    .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(140));
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                if resp.clicked() {
+                    close = true;
+                }
+            });
+
+        egui::Area::new(egui::Id::new("add_remote_modal"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::none()
+                    .fill(pal.panel)
+                    .rounding(egui::Rounding::same(16.0_f32))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        pal.border.gamma_multiply(0.45_f32),
+                    ))
+                    .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32))
+                    .show(ui, |ui| {
+                        ui.set_width(420.0);
+                        ui.label(
+                            egui::RichText::new("Add remote")
+                                .size(18.0)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.add_space(12.0);
+                        ui.label(egui::RichText::new("Name").size(12.0).color(pal.muted));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_remote_name)
+                                .desired_width(ui.available_width())
+                                .hint_text("origin")
+                                .margin(egui::vec2(12.0, 8.0)),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new("URL").size(12.0).color(pal.muted));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_remote_url)
+                                .desired_width(ui.available_width())
+                                .hint_text("https://github.com/owner/repo.git")
+                                .margin(egui::vec2(12.0, 8.0)),
+                        );
+                        ui.add_space(16.0);
+                        ui.horizontal(|ui| {
+                            if Self::outline_button(ui, "Cancel").clicked() {
+                                close = true;
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if Self::primary_button(ui, "Add remote").clicked() {
+                                        do_add = true;
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+        if do_add {
+            let name = self.new_remote_name.trim().to_string();
+            let url = self.new_remote_url.trim().to_string();
+            if name.is_empty() || url.is_empty() {
+                self.error_msg = "Remote name and URL are required.".into();
+            } else if let Some(repo) = self.repo.clone() {
+                match RemoteService::add(&repo, &name, &url) {
+                    Ok(()) => {
+                        self.status_msg = format!("Added remote {name} → {url}");
+                        self.new_remote_name.clear();
+                        self.new_remote_url.clear();
+                        self.show_add_remote = false;
+                        self.refresh_remotes();
+                    }
+                    Err(e) => self.error_msg = e.to_string(),
+                }
+            }
+        }
+        if close {
+            self.show_add_remote = false;
+        }
+    }
+
     fn ui_branches(&mut self, ui: &mut egui::Ui) {
         let Some(repo) = self.repo.clone() else {
             ui.label("No repository open.");
@@ -4929,43 +5029,28 @@ impl QuickGitApp {
 
         if self.prefs.chromebook_mode {
             let pal = crate::ui::theme::current();
-            // Remotes header (Kotlin Branches screen shows remotes + local branches)
-            ui.label(
-                egui::RichText::new("Remotes")
-                    .size(13.0)
-                    .strong()
-                    .color(pal.muted),
-            );
-            ui.label(
-                egui::RichText::new(
-                    "Add a fork URL, Fetch it, then open History and pick remote-tracking branches to cherry-pick commits.",
-                )
-                .size(12.0)
-                .color(pal.muted),
-            );
-            ui.add_space(8.0);
-            for r in self.remotes.clone() {
-                Self::chrome_card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(&r.name).strong());
-                            ui.label(egui::RichText::new(&r.url).size(11.5).color(pal.muted));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Fetch").clicked() {
-                                self.panel = Panel::Remotes;
-                            }
-                        });
-                    });
-                });
-                ui.add_space(6.0);
+
+            // Centered Add remote dialog (name + URL).
+            if self.show_add_remote {
+                self.ui_add_remote_dialog(ui);
             }
+
             ui.horizontal(|ui| {
                 if Self::outline_button(ui, "Add remote").clicked() {
-                    self.panel = Panel::Remotes;
+                    self.show_add_remote = true;
+                    if self.new_remote_name.is_empty() {
+                        self.new_remote_name = "origin".into();
+                    }
                 }
                 if Self::outline_button(ui, "Fetch origin").clicked() {
-                    self.panel = Panel::Remotes;
+                    let token = self.token_opt().map(|s| s.to_string());
+                    let ctx = ui.ctx().clone();
+                    let repo = repo.clone();
+                    self.start_git_net_job(&ctx, "Fetching origin…", true, move || {
+                        RemoteService::fetch_with_token(&repo, "origin", token.as_deref())
+                            .map_err(|e| e.to_string())
+                            .map(|_| "Fetched origin".into())
+                    });
                 }
             });
             ui.add_space(14.0);
