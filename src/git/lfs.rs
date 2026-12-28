@@ -618,6 +618,59 @@ pub fn lfs_push(repo: &OpenRepo, remote: &str) -> Result<String, RepoError> {
     run_in(&repo.path, &["lfs", "push", "--all", remote])
 }
 
+/// Upload the LFS objects of one branch, for use right after `git push`.
+///
+/// Unlike [`lfs_push`] this leaves other branches alone. `--all` is still needed:
+/// `git push` has already moved the remote-tracking ref, so without it Git LFS
+/// concludes the remote has every object and uploads nothing.
+pub fn lfs_push_branch(repo: &OpenRepo, remote: &str) -> Result<String, RepoError> {
+    ensure_available()?;
+    let branch = git2::Repository::open(&repo.path)?
+        .head()?
+        .shorthand()
+        .ok_or_else(|| RepoError::Msg("cannot determine branch name".into()))?
+        .to_string();
+    run_in(&repo.path, &["lfs", "push", "--all", remote, &branch])
+}
+
+/// Whether this repository shows any sign of using Git LFS. Reads local files
+/// only and starts no process. Answers `true` if the repository cannot be read,
+/// so that an LFS upload is never skipped by mistake.
+pub fn repo_uses_lfs(repo: &OpenRepo) -> bool {
+    let Ok(git) = git2::Repository::open(&repo.path) else {
+        return true;
+    };
+    let Ok(index) = git.index() else {
+        return true;
+    };
+
+    // A linked worktree keeps shared data in the main repository's directory.
+    let common = fs::read_to_string(git.path().join("commondir"))
+        .map(|dir| git.path().join(dir.trim()))
+        .unwrap_or_else(|_| git.path().to_path_buf());
+
+    // Objects already stored locally.
+    let objects = common.join("lfs").join("objects");
+    if fs::read_dir(objects).is_ok_and(|mut entries| entries.next().is_some()) {
+        return true;
+    }
+
+    // An LFS filter in any attributes file, tracked or not.
+    let mut files = vec![
+        common.join("info").join("attributes"),
+        repo.path.join(".gitattributes"),
+    ];
+    for entry in index.iter() {
+        let path = String::from_utf8_lossy(&entry.path).into_owned();
+        if path.ends_with("/.gitattributes") {
+            files.push(repo.path.join(path));
+        }
+    }
+    files.iter().any(|file| {
+        fs::read(file).is_ok_and(|text| String::from_utf8_lossy(&text).contains("filter=lfs"))
+    })
+}
+
 pub fn lfs_ls_files(repo: &OpenRepo) -> Result<String, RepoError> {
     ensure_available()?;
     run_in(&repo.path, &["lfs", "ls-files"])
@@ -641,5 +694,24 @@ fn ensure_available() -> Result<(), RepoError> {
 (or install from https://git-lfs.com)."
                 .into(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_whether_a_repo_uses_lfs() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = OpenRepo::init(dir.path()).unwrap();
+        assert!(!repo_uses_lfs(&repo));
+
+        fs::write(
+            dir.path().join(".gitattributes"),
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        )
+        .unwrap();
+        assert!(repo_uses_lfs(&repo));
     }
 }
