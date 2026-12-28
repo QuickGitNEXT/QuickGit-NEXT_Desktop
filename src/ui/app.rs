@@ -5048,6 +5048,61 @@ impl QuickGitApp {
                 self.ui_add_remote_dialog(ui);
             }
 
+            if !self.remotes_loaded {
+                self.refresh_remotes();
+            }
+
+            ui.label(
+                egui::RichText::new("Remotes")
+                    .size(13.0)
+                    .strong()
+                    .color(pal.muted),
+            );
+            ui.add_space(6.0);
+            if self.remotes.is_empty() {
+                ui.label(
+                    egui::RichText::new("No remotes configured.")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+            } else {
+                for r in self.remotes.clone() {
+                    Self::chrome_card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new(&r.name).strong().size(13.5));
+                                ui.label(egui::RichText::new(&r.url).size(11.5).color(pal.muted));
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if Self::outline_button(ui, "Fetch").clicked() {
+                                        let token = self.token_opt().map(|s| s.to_string());
+                                        let ctx = ui.ctx().clone();
+                                        let repo = repo.clone();
+                                        let name = r.name.clone();
+                                        self.start_git_net_job(
+                                            &ctx,
+                                            format!("Fetching {name}…"),
+                                            true,
+                                            move || {
+                                                RemoteService::fetch_with_token(
+                                                    &repo,
+                                                    &name,
+                                                    token.as_deref(),
+                                                )
+                                                .map_err(|e| e.to_string())
+                                                .map(|_| format!("Fetched {name}"))
+                                            },
+                                        );
+                                    }
+                                },
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            }
             ui.horizontal(|ui| {
                 if Self::outline_button(ui, "Add remote").clicked() {
                     self.show_add_remote = true;
