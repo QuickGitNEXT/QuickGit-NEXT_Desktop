@@ -4934,7 +4934,8 @@ impl QuickGitApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for run in runs_snapshot {
-                    let status_color = match (run.status.as_str(), run.conclusion.as_deref()) {
+                    let status_str = run.status.as_deref().unwrap_or("");
+                    let status_color = match (status_str, run.conclusion.as_deref()) {
                         (_, Some("success")) => egui::Color32::from_rgb(0x2E, 0xA0, 0x43),
                         (_, Some("failure")) | (_, Some("timed_out")) => {
                             egui::Color32::from_rgb(0xDA, 0x36, 0x33)
@@ -4961,15 +4962,14 @@ impl QuickGitApp {
                                 );
                                 ui.add_space(10.0);
                                 ui.vertical(|ui| {
-                                    let title = if run.name.is_empty() {
-                                        format!("Run #{}", run.id)
-                                    } else {
-                                        run.name.clone()
+                                    let title = match run.name.as_deref() {
+                                        Some(n) if !n.is_empty() => n.to_string(),
+                                        _ => format!("Run #{}", run.id),
                                     };
                                     ui.label(egui::RichText::new(title).strong().size(13.5));
                                     let sub = format!(
                                         "{} · {} · {}",
-                                        run.status,
+                                        if status_str.is_empty() { "—" } else { status_str },
                                         run.conclusion.as_deref().unwrap_or("—"),
                                         run.head_branch
                                     );
