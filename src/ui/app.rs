@@ -4967,11 +4967,17 @@ impl QuickGitApp {
                                         _ => format!("Run #{}", run.id),
                                     };
                                     ui.label(egui::RichText::new(title).strong().size(13.5));
+                                    let status_label = if status_str.is_empty() {
+                                        "—"
+                                    } else {
+                                        status_str
+                                    };
+                                    let branch_label = run.head_branch.as_deref().unwrap_or("—");
                                     let sub = format!(
                                         "{} · {} · {}",
-                                        if status_str.is_empty() { "—" } else { status_str },
+                                        status_label,
                                         run.conclusion.as_deref().unwrap_or("—"),
-                                        run.head_branch
+                                        branch_label
                                     );
                                     ui.label(egui::RichText::new(sub).size(12.0).color(pal.muted));
                                 });
