@@ -259,9 +259,10 @@ fn menu_row(ui: &mut egui::Ui, item: &MenuItem) -> egui::Response {
     resp
 }
 
-/// App icon at 10% opacity, bottom centre, above the content.
+/// QuickGitNext + "rust" mark at low opacity, bottom centre, above the content.
 pub fn watermark(ctx: &egui::Context) {
-    let id = egui::Id::new("chromebook_watermark");
+    // Bump id when the embedded asset changes so stale textures are not reused.
+    let id = egui::Id::new("chromebook_watermark_rust_v2");
     let texture = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         Some(t) => t,
         None => {
@@ -272,20 +273,21 @@ pub fn watermark(ctx: &egui::Context) {
             };
             let size = [icon.width as usize, icon.height as usize];
             let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-            let t = ctx.load_texture("watermark", image, egui::TextureOptions::LINEAR);
+            let t = ctx.load_texture("watermark_rust_v2", image, egui::TextureOptions::LINEAR);
             ctx.data_mut(|d| d.insert_temp(id, t.clone()));
             t
         }
     };
     let screen = ctx.screen_rect();
     let rect = egui::Rect::from_center_size(
-        egui::pos2(screen.center().x, screen.bottom() - 24.0 - 48.0),
-        egui::Vec2::splat(96.0),
+        egui::pos2(screen.center().x, screen.bottom() - 24.0 - 56.0),
+        egui::Vec2::splat(112.0),
     );
     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
     // A painter, not a widget, so it never intercepts clicks.
+    // Slightly higher alpha so the "rust" label under the mark remains readable.
     ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, id))
-        .image(texture.id(), rect, uv, Color32::from_white_alpha(26));
+        .image(texture.id(), rect, uv, Color32::from_white_alpha(40));
 }
 
 /// Undecorated windows have no resize borders, so provide them.
