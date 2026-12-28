@@ -4868,6 +4868,7 @@ impl QuickGitApp {
     /// Actions screen matching Kotlin Chromebook mode layout:
     /// workflow filter chips, status filter chips, "Run workflow…" button,
     /// refresh button, and card list with 4px left status color bars.
+    #[allow(dead_code)]
     fn ui_actions_chromebook(&mut self, ui: &mut egui::Ui) {
         let pal = crate::ui::theme::current();
 
