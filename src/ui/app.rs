@@ -1995,6 +1995,7 @@ impl QuickGitApp {
     }
 
     /// Centered dialog card for workspace panels in Chromebook mode.
+    /// Content scrolls when it exceeds the available viewport height.
     fn chrome_dialog(
         ui: &mut egui::Ui,
         title: &str,
@@ -2004,8 +2005,10 @@ impl QuickGitApp {
         let pal = crate::ui::theme::current();
         let avail = ui.available_size();
         let w = max_w.min(avail.x - 24.0_f32).max(280.0_f32);
+        // Leave room for top chrome / margins so the card never clips the window.
+        let max_h = (avail.y - 24.0_f32).max(160.0_f32);
         ui.vertical_centered(|ui| {
-            ui.add_space((avail.y * 0.06_f32).min(32.0_f32));
+            ui.add_space((avail.y * 0.04_f32).min(24.0_f32));
             egui::Frame::none()
                 .fill(pal.panel)
                 .rounding(egui::Rounding::same(16.0_f32))
@@ -2016,6 +2019,7 @@ impl QuickGitApp {
                 .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32))
                 .show(ui, |ui| {
                     ui.set_width(w);
+                    ui.set_max_height(max_h);
                     ui.label(
                         egui::RichText::new(title)
                             .size(18.0_f32)
@@ -2023,7 +2027,15 @@ impl QuickGitApp {
                             .color(pal.text),
                     );
                     ui.add_space(12.0_f32);
-                    content(ui);
+                    // Scroll the body so Credentials / Settings / Clone fit short windows.
+                    egui::ScrollArea::vertical()
+                        .id_salt("chrome_dialog_scroll")
+                        .auto_shrink([false, true])
+                        .max_height((max_h - 48.0_f32).max(80.0_f32))
+                        .show(ui, |ui| {
+                            ui.set_width(w - 8.0_f32);
+                            content(ui);
+                        });
                 });
         });
     }
@@ -2690,24 +2702,32 @@ impl eframe::App for QuickGitApp {
                     .fill(crate::ui::theme::current().bg)
                     .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32)),
             )
-            .show(ctx, |ui| match self.panel {
-                Panel::Home => self.ui_home(ui),
-                Panel::Clone => self.ui_clone(ui),
-                Panel::Browse => self.ui_browse(ui),
-                Panel::Credentials => self.ui_credentials(ui),
-                Panel::Profile => self.ui_profile(ui),
-                Panel::Settings => self.ui_settings(ui),
-                Panel::AppLog => self.ui_app_log(ui),
-                Panel::Status => self.ui_status(ui),
-                Panel::Branches => self.ui_branches(ui),
-                Panel::History => self.ui_history(ui),
-                Panel::Remotes => self.ui_remotes(ui),
-                Panel::Files => self.ui_files(ui),
-                Panel::Issues => self.ui_issues(ui),
-                Panel::Pulls => self.ui_pulls(ui),
-                Panel::Actions => self.ui_actions(ui),
-                Panel::Releases => self.ui_releases(ui),
-                Panel::Wiki => self.ui_wiki(ui),
+            .show(ctx, |ui| {
+                // Page-level scroll so panels that exceed the window remain usable.
+                // Nested list ScrollAreas still work; this only kicks in when the
+                // whole page is taller than the central panel.
+                egui::ScrollArea::vertical()
+                    .id_salt("central_panel_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.panel {
+                        Panel::Home => self.ui_home(ui),
+                        Panel::Clone => self.ui_clone(ui),
+                        Panel::Browse => self.ui_browse(ui),
+                        Panel::Credentials => self.ui_credentials(ui),
+                        Panel::Profile => self.ui_profile(ui),
+                        Panel::Settings => self.ui_settings(ui),
+                        Panel::AppLog => self.ui_app_log(ui),
+                        Panel::Status => self.ui_status(ui),
+                        Panel::Branches => self.ui_branches(ui),
+                        Panel::History => self.ui_history(ui),
+                        Panel::Remotes => self.ui_remotes(ui),
+                        Panel::Files => self.ui_files(ui),
+                        Panel::Issues => self.ui_issues(ui),
+                        Panel::Pulls => self.ui_pulls(ui),
+                        Panel::Actions => self.ui_actions(ui),
+                        Panel::Releases => self.ui_releases(ui),
+                        Panel::Wiki => self.ui_wiki(ui),
+                    });
             });
     }
 }
