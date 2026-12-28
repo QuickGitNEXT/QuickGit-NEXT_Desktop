@@ -1,6 +1,7 @@
 //! Native graphical shell (egui / eframe).
 
 mod app;
+pub mod launch;
 
 pub use app::run_gui;
 

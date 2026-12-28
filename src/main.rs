@@ -122,7 +122,7 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         None | Some(Commands::Gui) => {
-            ui::run_gui().map_err(|e| anyhow::anyhow!("GUI error: {e}"))?;
+            ui::launch::launch().map_err(|e| anyhow::anyhow!("GUI error: {e}"))?;
             Ok(())
         }
         Some(Commands::About) => {

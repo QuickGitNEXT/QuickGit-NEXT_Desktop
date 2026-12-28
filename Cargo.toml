@@ -76,7 +76,6 @@ name = "quickgit-rust"
 license = "MIT"
 summary = "QuickGitRust — native graphical Git client"
 auto-req = "no"
-requires = { git = "*" }
 assets = [
   { source = "target/release/quickgit-rust", dest = "/usr/bin/quickgit-rust", mode = "755" },
   { source = "packaging/vendor/git-lfs/git-lfs", dest = "/usr/lib/quickgit-rust/bin/git-lfs", mode = "755" },
@@ -86,6 +85,29 @@ assets = [
   { source = "packaging/icons/hicolor/48x48/apps/quickgit-rust.png", dest = "/usr/share/icons/hicolor/48x48/apps/quickgit-rust.png", mode = "644" },
   { source = "packaging/icons/hicolor/256x256/apps/quickgit-rust.png", dest = "/usr/share/icons/hicolor/256x256/apps/quickgit-rust.png", mode = "644" },
 ]
+
+# Declared by hand: auto-req cannot see libraries that winit and glutin load at
+# runtime (dlopen). Soname capabilities resolve on any RPM distro, whatever the
+# providing package is called.
+[package.metadata.generate-rpm.requires]
+git = "*"
+# OpenGL drivers, including the software renderer used as the last fallback.
+mesa-dri-drivers = "*"
+"libssl.so.3()(64bit)" = "*"
+"libcrypto.so.3()(64bit)" = "*"
+"libz.so.1()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"
+"libwayland-cursor.so.0()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"
+"libGL.so.1()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libxcb.so.1()(64bit)" = "*"
 
 [package.metadata.wix]
 name = "QuickGitRust"
