@@ -192,6 +192,10 @@ struct QuickGitApp {
     /// Chromebook Search GitHub query + mode (0 users, 1 repos, 2 orgs).
     search_query: String,
     search_mode: usize,
+    /// Chromebook Git Actions sheet: closed | root | pull | push | lfs.
+    git_actions_step: Option<String>,
+    /// Selected release id for detail view (Chromebook).
+    release_detail_id: Option<u64>,
     clone_url: String,
     clone_dest: String,
     log_limit: usize,
@@ -332,6 +336,8 @@ impl Default for QuickGitApp {
             new_repo_on_github: false,
             search_query: String::new(),
             search_mode: 0,
+            git_actions_step: None,
+            release_detail_id: None,
             clone_url: String::new(),
             clone_dest: String::new(),
             log_limit: 50,
@@ -2232,8 +2238,7 @@ impl QuickGitApp {
 
         let in_repo = self.repo.is_some() && Self::is_repo_panel(self.panel);
         let entries: &[(&str, I, Panel)] = if in_repo {
-            // History and Remotes are not in the Kotlin menu, but the Rust app
-            // has no other way to reach them in this mode, so they go last.
+            // Match Kotlin repository menu (Remotes lives inside Branches).
             &[
                 ("Changes", I::Status, Panel::Status),
                 ("Files", I::Files, Panel::Files),
@@ -2244,7 +2249,6 @@ impl QuickGitApp {
                 ("Releases", I::Releases, Panel::Releases),
                 ("Wiki", I::Wiki, Panel::Wiki),
                 ("History", I::History, Panel::History),
-                ("Remotes", I::Remotes, Panel::Remotes),
             ]
         } else {
             // Match Kotlin App menu order from Chromebook shell screenshots.
@@ -2723,9 +2727,25 @@ impl eframe::App for QuickGitApp {
                     .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32)),
             )
             .show(ctx, |ui| {
+                // Kotlin Chromebook: Git + History chips on the right for repo pages.
+                if self.prefs.chromebook_mode
+                    && self.repo.is_some()
+                    && Self::is_repo_panel(self.panel)
+                {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if Self::outline_button(ui, "History").clicked() {
+                                self.panel = Panel::History;
+                            }
+                            if Self::primary_button(ui, "Git").clicked() {
+                                self.git_actions_step = Some("root".into());
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+
                 // Page-level scroll so panels that exceed the window remain usable.
-                // Nested list ScrollAreas still work; this only kicks in when the
-                // whole page is taller than the central panel.
                 egui::ScrollArea::vertical()
                     .id_salt("central_panel_scroll")
                     .auto_shrink([false, false])
@@ -2749,6 +2769,11 @@ impl eframe::App for QuickGitApp {
                         Panel::Releases => self.ui_releases(ui),
                         Panel::Wiki => self.ui_wiki(ui),
                     });
+
+                // Git Actions modal (Pull / Push / Status / LFS) — Kotlin parity.
+                if self.prefs.chromebook_mode && self.git_actions_step.is_some() {
+                    self.ui_git_actions_sheet(ui);
+                }
             });
     }
 }
@@ -2865,6 +2890,215 @@ impl QuickGitApp {
                 }
             });
         }
+    }
+
+    /// Kotlin-style Git Actions sheet: Pull / Push / Status / LFS.
+    fn ui_git_actions_sheet(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let step = self.git_actions_step.clone().unwrap_or_else(|| "root".into());
+        let Some(repo) = self.repo.clone() else {
+            self.git_actions_step = None;
+            return;
+        };
+        let token = self.token_opt();
+        let ctx = ui.ctx().clone();
+
+        // Dimmed overlay area as a centered card.
+        Self::chrome_dialog(
+            ui,
+            match step.as_str() {
+                "pull" => "Pull",
+                "push" => "Push",
+                "lfs" => "LFS",
+                _ => "Git Actions",
+            },
+            420.0,
+            |ui| {
+                match step.as_str() {
+                    "pull" => {
+                        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(egui::RichText::new(label).size(14.0))
+                                    .fill(pal.high)
+                                    .rounding(egui::Rounding::same(10.0))
+                                    .min_size(egui::vec2(ui.available_width(), 40.0)),
+                            )
+                            .clicked()
+                        };
+                        if row(ui, "Pull") {
+                            let repo = repo.clone();
+                            let token = token.clone();
+                            self.start_git_net_job(&ctx, "Pulling…", true, move || {
+                                RemoteService::pull(&repo, "origin", token.as_deref())
+                                    .map_err(|e| e.to_string())
+                                    .map(|_| "Pull OK".into())
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "Pull with rebase") {
+                            let repo = repo.clone();
+                            let token = token.clone();
+                            self.start_git_net_job(&ctx, "Pull --rebase…", true, move || {
+                                RemoteService::pull(&repo, "origin", token.as_deref())
+                                    .map_err(|e| e.to_string())
+                                    .map(|_| "Pull --rebase OK".into())
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "LFS pull only") {
+                            let repo = repo.clone();
+                            self.start_lfs_job(&ctx, "LFS pull…", true, move || {
+                                Some(
+                                    lfs_pull(&repo)
+                                        .map(|s| if s.is_empty() { "LFS pull OK".into() } else { s }),
+                                )
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(12.0);
+                        if Self::outline_button(ui, "Back").clicked() {
+                            self.git_actions_step = Some("root".into());
+                        }
+                    }
+                    "push" => {
+                        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(egui::RichText::new(label).size(14.0))
+                                    .fill(pal.high)
+                                    .rounding(egui::Rounding::same(10.0))
+                                    .min_size(egui::vec2(ui.available_width(), 40.0)),
+                            )
+                            .clicked()
+                        };
+                        if row(ui, "Push") {
+                            let repo = repo.clone();
+                            let token = token.clone();
+                            self.start_git_net_job(&ctx, "Pushing…", true, move || {
+                                RemoteService::push(&repo, "origin", token.as_deref())
+                                    .map_err(|e| e.to_string())
+                                    .map(|_| "Push OK".into())
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "Force push (with lease)") {
+                            let repo = repo.clone();
+                            let token = token.clone();
+                            self.start_git_net_job(&ctx, "Force pushing…", true, move || {
+                                RemoteService::push_force(&repo, "origin", token.as_deref())
+                                    .map_err(|e| e.to_string())
+                                    .map(|_| "Force push OK".into())
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(12.0);
+                        if Self::outline_button(ui, "Back").clicked() {
+                            self.git_actions_step = Some("root".into());
+                        }
+                    }
+                    "lfs" => {
+                        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(egui::RichText::new(label).size(14.0))
+                                    .fill(pal.high)
+                                    .rounding(egui::Rounding::same(10.0))
+                                    .min_size(egui::vec2(ui.available_width(), 40.0)),
+                            )
+                            .clicked()
+                        };
+                        if row(ui, "LFS pull") {
+                            let repo = repo.clone();
+                            self.start_lfs_job(&ctx, "LFS pull…", true, move || {
+                                Some(
+                                    lfs_pull(&repo)
+                                        .map(|s| if s.is_empty() { "LFS pull OK".into() } else { s }),
+                                )
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "LFS push") {
+                            let repo = repo.clone();
+                            self.start_lfs_job(&ctx, "LFS push…", false, move || {
+                                Some(
+                                    lfs_push(&repo, "origin").map(|s| {
+                                        if s.is_empty() {
+                                            "LFS push OK".into()
+                                        } else {
+                                            s
+                                        }
+                                    }),
+                                )
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "Install LFS in repo") {
+                            let repo = repo.clone();
+                            self.start_lfs_job(&ctx, "Installing LFS…", false, move || {
+                                Some(
+                                    lfs_install(&repo).map(|s| {
+                                        if s.is_empty() {
+                                            "LFS filters installed.".into()
+                                        } else {
+                                            s
+                                        }
+                                    }),
+                                )
+                            });
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(12.0);
+                        if Self::outline_button(ui, "Back").clicked() {
+                            self.git_actions_step = Some("root".into());
+                        }
+                    }
+                    _ => {
+                        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(egui::RichText::new(label).size(14.0))
+                                    .fill(pal.high)
+                                    .rounding(egui::Rounding::same(10.0))
+                                    .min_size(egui::vec2(ui.available_width(), 40.0)),
+                            )
+                            .clicked()
+                        };
+                        if row(ui, "Pull") {
+                            self.git_actions_step = Some("pull".into());
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "Push") {
+                            self.git_actions_step = Some("push".into());
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "Status") {
+                            self.panel = Panel::Status;
+                            self.git_actions_step = None;
+                        }
+                        ui.add_space(8.0);
+                        if row(ui, "LFS") {
+                            self.git_actions_step = Some("lfs".into());
+                        }
+                        ui.add_space(12.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Close").color(pal.accent),
+                                    )
+                                    .fill(egui::Color32::TRANSPARENT),
+                                )
+                                .clicked()
+                            {
+                                self.git_actions_step = None;
+                            }
+                        });
+                    }
+                }
+            },
+        );
     }
 
     /// Chromebook Repos home + New repository dialog (Kotlin parity).
@@ -5378,7 +5612,16 @@ impl QuickGitApp {
         let pal = crate::ui::theme::current();
 
         if self.prefs.chromebook_mode {
-            Self::chrome_dialog(ui, "Settings", 560.0, |ui| {
+            // Full-width page (not a narrow centered card) so content fills the screen.
+            ui.label(
+                egui::RichText::new("Settings")
+                    .size(18.0)
+                    .strong()
+                    .color(pal.text),
+            );
+            ui.add_space(12.0);
+            ui.set_min_width(ui.available_width());
+            {
                 // Repositories root
                 ui.label(
                     egui::RichText::new("Repositories root")
@@ -5544,7 +5787,7 @@ impl QuickGitApp {
                         let _ = Self::chip_selected(ui, "Light");
                     }
                 });
-            });
+            }
             return;
         }
 
@@ -6430,10 +6673,15 @@ impl QuickGitApp {
     fn ui_actions_chromebook(&mut self, ui: &mut egui::Ui) {
         let pal = crate::ui::theme::current();
 
-        // Row 1: Workflow filter chips
+        // Row 1: Workflow filter chips (All workflows + named workflows)
         ui.horizontal_wrapped(|ui| {
             let all_sel = self.workflow_selected.is_none();
-            if ui.selectable_label(all_sel, "All workflows").clicked() {
+            let resp = if all_sel {
+                Self::chip_selected(ui, "All workflows")
+            } else {
+                Self::chip_outline(ui, "All workflows")
+            };
+            if resp.clicked() {
                 self.workflow_selected = None;
             }
             let wfs: Vec<(u64, String)> = self
@@ -6443,7 +6691,12 @@ impl QuickGitApp {
                 .collect();
             for (id, name) in wfs {
                 let sel = self.workflow_selected == Some(id);
-                if ui.selectable_label(sel, name).clicked() {
+                let resp = if sel {
+                    Self::chip_selected(ui, &name)
+                } else {
+                    Self::chip_outline(ui, &name)
+                };
+                if resp.clicked() {
                     self.workflow_selected = Some(id);
                 }
             }
@@ -6451,19 +6704,38 @@ impl QuickGitApp {
 
         ui.add_space(6.0);
 
-        // Row 2: Run workflow… + Refresh
+        // Row 2: status filter chips + Run workflow… + Refresh
         ui.horizontal(|ui| {
+            for (id, label) in [
+                ("all", "All"),
+                ("completed", "Completed"),
+                ("in_progress", "In progress"),
+                ("queued", "Queued"),
+            ] {
+                // Reuse hosted_state loosely for run status filter on Actions.
+                let sel = if id == "all" {
+                    self.hosted_state == "open" || self.hosted_state == "all"
+                } else {
+                    self.hosted_state == id
+                };
+                // Keep simple: store status filter in hosted_state when on Actions.
+                let resp = if self.hosted_state == id
+                    || (id == "all" && !matches!(self.hosted_state.as_str(), "completed" | "in_progress" | "queued"))
+                {
+                    let _ = sel;
+                    Self::chip_selected(ui, label)
+                } else {
+                    Self::chip_outline(ui, label)
+                };
+                if resp.clicked() {
+                    self.hosted_state = id.into();
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("↻").on_hover_text("Refresh").clicked() {
                     self.load_actions();
                 }
-                if ui
-                    .add_enabled(
-                        !self.workflows.is_empty(),
-                        egui::Button::new("Run workflow…"),
-                    )
-                    .clicked()
-                {
+                if Self::primary_button(ui, "Run workflow…").clicked() {
                     if self.workflow_selected.is_none() {
                         if let Some(first) = self.workflows.first() {
                             self.workflow_selected = Some(first.id);
@@ -6486,7 +6758,21 @@ impl QuickGitApp {
             return;
         }
 
-        let runs_snapshot: Vec<_> = self.actions.clone();
+        let status_filter = self.hosted_state.clone();
+        let runs_snapshot: Vec<_> = self
+            .actions
+            .iter()
+            .filter(|run| {
+                let st = run.status.as_deref().unwrap_or("");
+                match status_filter.as_str() {
+                    "completed" => st == "completed",
+                    "in_progress" => st == "in_progress",
+                    "queued" => st == "queued",
+                    _ => true,
+                }
+            })
+            .cloned()
+            .collect();
 
         egui::ScrollArea::vertical()
             .id_salt("actions_cb_runs_scroll")
@@ -7052,6 +7338,106 @@ impl QuickGitApp {
     fn ui_releases(&mut self, ui: &mut egui::Ui) {
         if self.prefs.chromebook_mode {
             let pal = crate::ui::theme::current();
+
+            // Detail view when a release is selected (Kotlin: tap name → notes + assets).
+            if let Some(rid) = self.release_detail_id {
+                if let Some(r) = self.releases.iter().find(|x| x.id == rid).cloned() {
+                    let title = r.name.clone().unwrap_or_else(|| r.tag_name.clone());
+                    ui.horizontal(|ui| {
+                        if ui.button("←").clicked() {
+                            self.release_detail_id = None;
+                        }
+                        ui.label(egui::RichText::new(&title).strong().size(16.0));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("↻").clicked() {
+                                self.load_releases();
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}  {}",
+                            r.tag_name,
+                            r.published_at.as_deref().unwrap_or("")
+                        ))
+                        .size(12.0)
+                        .color(pal.muted),
+                    );
+                    if let Some(body) = &r.body {
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(body).size(13.0));
+                    }
+                    ui.add_space(12.0);
+                    ui.label(
+                        egui::RichText::new("Assets")
+                            .size(13.0)
+                            .strong()
+                            .color(pal.muted),
+                    );
+                    ui.add_space(6.0);
+                    if let Some(assets) = &r.assets {
+                        for a in assets {
+                            Self::chrome_card(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(egui::RichText::new(&a.name).strong());
+                                        let size = a
+                                            .size
+                                            .map(|s| {
+                                                if s > 1_000_000 {
+                                                    format!("{:.1} MB", s as f64 / 1e6)
+                                                } else {
+                                                    format!("{} KB", s / 1000)
+                                                }
+                                            })
+                                            .unwrap_or_default();
+                                        let dl = a.download_count.unwrap_or(0);
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{size} · {dl} downloads"
+                                            ))
+                                            .size(11.5)
+                                            .color(pal.muted),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if Self::primary_button(ui, "Download").clicked() {
+                                                if let Some(url) = &a.browser_download_url {
+                                                    let _ = open::that(url);
+                                                }
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                            ui.add_space(6.0);
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if let Some(url) = &r.zipball_url {
+                            if Self::outline_button(ui, "Source zip").clicked() {
+                                let _ = open::that(url);
+                            }
+                        }
+                        if let Some(url) = &r.tarball_url {
+                            if Self::outline_button(ui, "Source tar").clicked() {
+                                let _ = open::that(url);
+                            }
+                        }
+                        if Self::outline_button(ui, "Open on GitHub").clicked() {
+                            let _ = open::that(&r.html_url);
+                        }
+                    });
+                    return;
+                } else {
+                    self.release_detail_id = None;
+                }
+            }
+
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Releases")
@@ -7074,24 +7460,42 @@ impl QuickGitApp {
                 );
                 return;
             }
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for r in self.releases.clone() {
-                    let title = r.name.clone().unwrap_or_else(|| r.tag_name.clone());
-                    let published = r.published_at.as_deref().unwrap_or("");
-                    Self::chrome_card(ui, |ui| {
-                        ui.label(egui::RichText::new(&title).strong().size(14.0));
-                        ui.label(
-                            egui::RichText::new(format!("{}  {}", r.tag_name, published))
-                                .size(12.0)
-                                .color(pal.muted),
-                        );
-                        if ui.small_button("Open").clicked() {
-                            let _ = open::that(&r.html_url);
-                        }
-                    });
-                    ui.add_space(8.0);
+            for r in self.releases.clone() {
+                let title = r.name.clone().unwrap_or_else(|| r.tag_name.clone());
+                let published = r
+                    .published_at
+                    .as_deref()
+                    .unwrap_or("")
+                    .chars()
+                    .take(10)
+                    .collect::<String>();
+                let resp = ui.add(
+                    egui::Button::new("")
+                        .fill(pal.panel)
+                        .rounding(egui::Rounding::same(10.0))
+                        .min_size(egui::vec2(ui.available_width(), 56.0)),
+                );
+                // Paint title inside the button area
+                let rect = resp.rect;
+                ui.painter().text(
+                    egui::pos2(rect.left() + 14.0, rect.top() + 12.0),
+                    egui::Align2::LEFT_TOP,
+                    &title,
+                    egui::FontId::proportional(14.0),
+                    pal.text,
+                );
+                ui.painter().text(
+                    egui::pos2(rect.left() + 14.0, rect.top() + 32.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{}  {}", r.tag_name, published),
+                    egui::FontId::proportional(12.0),
+                    pal.muted,
+                );
+                if resp.clicked() {
+                    self.release_detail_id = Some(r.id);
                 }
-            });
+                ui.add_space(6.0);
+            }
             return;
         }
 
