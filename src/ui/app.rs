@@ -1930,10 +1930,10 @@ impl QuickGitApp {
     fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(13.5))
+            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(13.5_f32))
                 .fill(pal.accent)
-                .rounding(egui::Rounding::same(18.0))
-                .min_size(egui::vec2(0.0, 32.0)),
+                .rounding(egui::Rounding::same(18.0_f32))
+                .min_size(egui::vec2(0.0_f32, 32.0_f32)),
         )
     }
 
@@ -1941,11 +1941,11 @@ impl QuickGitApp {
     fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.text).size(13.5))
+            egui::Button::new(egui::RichText::new(label).color(pal.text).size(13.5_f32))
                 .fill(egui::Color32::TRANSPARENT)
-                .stroke(egui::Stroke::new(1.0, pal.border))
-                .rounding(egui::Rounding::same(18.0))
-                .min_size(egui::vec2(0.0, 32.0)),
+                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                .rounding(egui::Rounding::same(18.0_f32))
+                .min_size(egui::vec2(0.0_f32, 32.0_f32)),
         )
     }
 
@@ -1953,10 +1953,10 @@ impl QuickGitApp {
     fn chip_selected(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(12.5))
+            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(12.5_f32))
                 .fill(pal.accent)
-                .rounding(egui::Rounding::same(14.0))
-                .min_size(egui::vec2(0.0, 28.0)),
+                .rounding(egui::Rounding::same(14.0_f32))
+                .min_size(egui::vec2(0.0_f32, 28.0_f32)),
         )
     }
 
@@ -1964,11 +1964,11 @@ impl QuickGitApp {
     fn chip_outline(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.text).size(12.5))
+            egui::Button::new(egui::RichText::new(label).color(pal.text).size(12.5_f32))
                 .fill(egui::Color32::TRANSPARENT)
-                .stroke(egui::Stroke::new(1.0, pal.border))
-                .rounding(egui::Rounding::same(14.0))
-                .min_size(egui::vec2(0.0, 28.0)),
+                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                .rounding(egui::Rounding::same(14.0_f32))
+                .min_size(egui::vec2(0.0_f32, 28.0_f32)),
         )
     }
 
@@ -1977,53 +1977,44 @@ impl QuickGitApp {
         let pal = crate::ui::theme::current();
         egui::Frame::none()
             .fill(pal.panel)
-            .rounding(egui::Rounding::same(12.0))
-            .stroke(egui::Stroke::new(1.0, pal.border.gamma_multiply(0.5)))
-            .inner_margin(egui::Margin::same(16.0))
+            .rounding(egui::Rounding::same(12.0_f32))
+            .stroke(egui::Stroke::new(1.0_f32, pal.border.gamma_multiply(0.5_f32)))
+            .inner_margin(egui::Margin::same(16.0_f32))
             .show(ui, content);
     }
 
     /// Centered dialog card for workspace panels in Chromebook mode.
-    fn chrome_dialog(ui: &mut egui::Ui, title: &str, max_w: f32, content: impl FnOnce(&mut egui::Ui)) {
+    fn chrome_dialog(
+        ui: &mut egui::Ui,
+        title: &str,
+        max_w: f32,
+        content: impl FnOnce(&mut egui::Ui),
+    ) {
         let pal = crate::ui::theme::current();
         let avail = ui.available_size();
-        let w = max_w.min(avail.x - 24.0).max(280.0);
+        let w = max_w.min(avail.x - 24.0_f32).max(280.0_f32);
         ui.vertical_centered(|ui| {
-            ui.add_space((avail.y * 0.06).min(32.0));
+            ui.add_space((avail.y * 0.06_f32).min(32.0_f32));
             egui::Frame::none()
                 .fill(pal.panel)
-                .rounding(egui::Rounding::same(16.0))
-                .stroke(egui::Stroke::new(1.0, pal.border.gamma_multiply(0.45)))
-                .inner_margin(egui::Margin::symmetric(20.0, 16.0))
+                .rounding(egui::Rounding::same(16.0_f32))
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    pal.border.gamma_multiply(0.45_f32),
+                ))
+                .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32))
                 .show(ui, |ui| {
                     ui.set_width(w);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(title)
-                                .size(18.0)
-                                .strong()
-                                .color(pal.text),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // close affordance is handled by shell Home / menu
-                        });
-                    });
-                    ui.add_space(12.0);
+                    ui.label(
+                        egui::RichText::new(title)
+                            .size(18.0_f32)
+                            .strong()
+                            .color(pal.text),
+                    );
+                    ui.add_space(12.0_f32);
                     content(ui);
                 });
         });
-    }
-
-    /// Outlined text field style matching Kotlin dialogs.
-    fn outlined_edit(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
-        let pal = crate::ui::theme::current();
-        ui.add(
-            egui::TextEdit::singleline(text)
-                .hint_text(hint)
-                .desired_width(width)
-                .margin(egui::vec2(12.0, 10.0))
-                .text_color(pal.text),
-        )
     }
 
     fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, dark: bool) -> egui::Response {
@@ -3053,7 +3044,7 @@ impl QuickGitApp {
                             .inner_margin(egui::Margin::symmetric(14.0, 12.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.radio(true, "");
+                                    let _ = ui.radio(true, "");
                                     ui.vertical(|ui| {
                                         ui.label(
                                             egui::RichText::new(format!("@{u}"))
@@ -3951,7 +3942,8 @@ impl QuickGitApp {
                     }
                     if Self::outline_button(ui, "Stage").clicked() {
                         if let Some(st) = &self.status {
-                            let paths: Vec<&str> = st.entries.iter().map(|e| e.path.as_str()).collect();
+                            let paths: Vec<&str> =
+                                st.entries.iter().map(|e| e.path.as_str()).collect();
                             if !paths.is_empty() {
                                 match CommitService::stage_paths(repo, &paths) {
                                     Ok(()) => {
@@ -3976,7 +3968,8 @@ impl QuickGitApp {
                         // discard is path-based; unstage_all as safe fallback if no selection API
                         match CommitService::unstage_all(repo) {
                             Ok(()) => {
-                                self.status_msg = "Unstaged (discard selection via file row).".into();
+                                self.status_msg =
+                                    "Unstaged (discard selection via file row).".into();
                                 self.refresh_after_worktree_change();
                             }
                             Err(e) => self.error_msg = e.to_string(),
@@ -3989,7 +3982,11 @@ impl QuickGitApp {
             });
             ui.add_space(12.0);
 
-            let entries = self.status.as_ref().map(|s| s.entries.clone()).unwrap_or_default();
+            let entries = self
+                .status
+                .as_ref()
+                .map(|s| s.entries.clone())
+                .unwrap_or_default();
             if entries.is_empty() {
                 ui.vertical_centered(|ui| {
                     ui.add_space(24.0);
@@ -4008,26 +4005,31 @@ impl QuickGitApp {
                         for e in &entries {
                             ui.horizontal(|ui| {
                                 ui.monospace(format!("{:>4}  {}", e.status, e.path));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("Unstage").clicked() {
-                                        match CommitService::unstage_paths(repo, &[&e.path]) {
-                                            Ok(()) => {
-                                                self.status_msg = format!("Unstaged {}", e.path);
-                                                self.refresh_after_worktree_change();
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("Unstage").clicked() {
+                                            match CommitService::unstage_paths(repo, &[&e.path]) {
+                                                Ok(()) => {
+                                                    self.status_msg =
+                                                        format!("Unstaged {}", e.path);
+                                                    self.refresh_after_worktree_change();
+                                                }
+                                                Err(err) => self.error_msg = err.to_string(),
                                             }
-                                            Err(err) => self.error_msg = err.to_string(),
                                         }
-                                    }
-                                    if ui.small_button("Stage").clicked() {
-                                        match CommitService::stage_paths(repo, &[&e.path]) {
-                                            Ok(()) => {
-                                                self.status_msg = format!("Staged {}", e.path);
-                                                self.refresh_after_worktree_change();
+                                        if ui.small_button("Stage").clicked() {
+                                            match CommitService::stage_paths(repo, &[&e.path]) {
+                                                Ok(()) => {
+                                                    self.status_msg =
+                                                        format!("Staged {}", e.path);
+                                                    self.refresh_after_worktree_change();
+                                                }
+                                                Err(err) => self.error_msg = err.to_string(),
                                             }
-                                            Err(err) => self.error_msg = err.to_string(),
                                         }
-                                    }
-                                });
+                                    },
+                                );
                             });
                         }
                     });
@@ -4053,7 +4055,11 @@ impl QuickGitApp {
                     .hint_text("Message"),
             );
             ui.add_space(8.0);
-            ui.label(egui::RichText::new("Co-authors").size(12.0).color(pal.muted));
+            ui.label(
+                egui::RichText::new("Co-authors")
+                    .size(12.0)
+                    .color(pal.muted),
+            );
             // Layout parity with Kotlin; trailer can be typed into the message body.
             let mut co_authors = String::new();
             ui.add(
@@ -4538,7 +4544,11 @@ impl QuickGitApp {
                         .color(pal.text),
                 );
                 ui.add_space(14.0);
-                ui.label(egui::RichText::new("Repository URL").size(12.0).color(pal.muted));
+                ui.label(
+                    egui::RichText::new("Repository URL")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.clone_url)
                         .desired_width(f32::INFINITY)
@@ -4580,11 +4590,19 @@ impl QuickGitApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let can = !self.clone_url.trim().is_empty();
                         if ui
-                            .add_enabled(can, egui::Button::new(
-                                egui::RichText::new("Clone").color(if can { pal.on_accent } else { pal.muted })
-                            ).fill(if can { pal.accent } else { pal.high })
-                            .rounding(egui::Rounding::same(18.0))
-                            .min_size(egui::vec2(72.0, 32.0)))
+                            .add_enabled(
+                                can,
+                                egui::Button::new(
+                                    egui::RichText::new("Clone").color(if can {
+                                        pal.on_accent
+                                    } else {
+                                        pal.muted
+                                    }),
+                                )
+                                .fill(if can { pal.accent } else { pal.high })
+                                .rounding(egui::Rounding::same(18.0))
+                                .min_size(egui::vec2(72.0, 32.0)),
+                            )
                             .clicked()
                         {
                             let dest = self.resolve_clone_dest();
@@ -4788,7 +4806,9 @@ impl QuickGitApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("Open releases").color(pal.accent).size(13.5),
+                                egui::RichText::new("Open releases")
+                                    .color(pal.accent)
+                                    .size(13.5),
                             )
                             .fill(egui::Color32::TRANSPARENT),
                         )
@@ -4853,13 +4873,15 @@ impl QuickGitApp {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if (!self.prefs.chromebook_mode && Self::chip_selected(ui, "Classic").clicked())
-                        || (self.prefs.chromebook_mode && Self::chip_outline(ui, "Classic").clicked())
+                        || (self.prefs.chromebook_mode
+                            && Self::chip_outline(ui, "Classic").clicked())
                     {
                         self.prefs.chromebook_mode = false;
                         let _ = self.prefs.save();
                         self.set_status("Classic layout enabled.");
                     }
-                    if (self.prefs.chromebook_mode && Self::chip_selected(ui, "Chromebook").clicked())
+                    if (self.prefs.chromebook_mode
+                        && Self::chip_selected(ui, "Chromebook").clicked())
                         || (!self.prefs.chromebook_mode
                             && Self::chip_outline(ui, "Chromebook").clicked())
                     {
