@@ -1275,8 +1275,11 @@ impl QuickGitApp {
             return;
         };
 
-        // Do not hammer the API after completion.
-        if self.watched_run.as_ref().and_then(|r| r.status.as_deref()) == Some("completed") {
+        let run_completed =
+            self.watched_run.as_ref().and_then(|r| r.status.as_deref()) == Some("completed");
+        // Completed runs still need one jobs fetch — otherwise the detail view
+        // stays on "Loading jobs…" forever when Open is pressed on a finished run.
+        if run_completed && !self.watched_jobs.is_empty() {
             return;
         }
 
@@ -1288,10 +1291,17 @@ impl QuickGitApp {
 
         let should = match self.watch_last_poll {
             None => true,
+            // Jobs still missing: retry every 1.5s (covers opening an already-completed run).
+            Some(t) if self.watched_jobs.is_empty() => t.elapsed() >= Duration::from_millis(1500),
             Some(t) => t.elapsed() >= Duration::from_secs(3),
         };
         if !should {
-            ctx.request_repaint_after(Duration::from_secs(1));
+            let wake = if self.watched_jobs.is_empty() {
+                Duration::from_millis(500)
+            } else {
+                Duration::from_secs(1)
+            };
+            ctx.request_repaint_after(wake);
             return;
         }
 
