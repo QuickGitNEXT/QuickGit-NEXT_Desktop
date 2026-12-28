@@ -2893,6 +2893,8 @@ impl QuickGitApp {
     }
 
     /// Kotlin-style Git Actions sheet: Pull / Push / Status / LFS.
+    /// Rendered as a centered foreground Area so it sits in the middle of the
+    /// window (not in the residual space below the central panel content).
     fn ui_git_actions_sheet(&mut self, ui: &mut egui::Ui) {
         let pal = crate::ui::theme::current();
         let step = self
@@ -2904,8 +2906,6 @@ impl QuickGitApp {
             return;
         }
 
-        // Collect UI choice inside the dialog; run jobs afterward to avoid
-        // borrowing `self` across the chrome_dialog closure.
         #[derive(Clone, Copy)]
         enum Pending {
             None,
@@ -2924,104 +2924,149 @@ impl QuickGitApp {
             LfsInstall,
         }
         let mut pending = Pending::None;
-        let row = |ui: &mut egui::Ui, label: &str| -> bool {
-            ui.add(
-                egui::Button::new(egui::RichText::new(label).size(14.0))
-                    .fill(pal.high)
-                    .rounding(egui::Rounding::same(10.0))
-                    .min_size(egui::vec2(ui.available_width(), 40.0)),
-            )
-            .clicked()
+        let title = match step.as_str() {
+            "pull" => "Pull",
+            "push" => "Push",
+            "lfs" => "LFS",
+            _ => "Git Actions",
         };
+        let card_w = 420.0_f32;
 
-        Self::chrome_dialog(
-            ui,
-            match step.as_str() {
-                "pull" => "Pull",
-                "push" => "Push",
-                "lfs" => "LFS",
-                _ => "Git Actions",
-            },
-            420.0,
-            |ui| match step.as_str() {
-                "pull" => {
-                    if row(ui, "Pull") {
-                        pending = Pending::Pull;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "Pull with rebase") {
-                        pending = Pending::PullRebase;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "LFS pull only") {
-                        pending = Pending::LfsPull;
-                    }
-                    ui.add_space(12.0);
-                    if Self::outline_button(ui, "Back").clicked() {
-                        pending = Pending::NavRoot;
-                    }
+        // Full-screen dim + centered card (viewport center, independent of
+        // leftover central-panel height after the page content).
+        let screen = ui.ctx().screen_rect();
+        egui::Area::new(egui::Id::new("git_actions_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                let dim = egui::Color32::from_black_alpha(140);
+                ui.painter().rect_filled(screen, 0.0, dim);
+                // Click outside closes the sheet.
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                if resp.clicked() {
+                    pending = Pending::Close;
                 }
-                "push" => {
-                    if row(ui, "Push") {
-                        pending = Pending::Push;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "Force push (with lease)") {
-                        pending = Pending::ForcePush;
-                    }
-                    ui.add_space(12.0);
-                    if Self::outline_button(ui, "Back").clicked() {
-                        pending = Pending::NavRoot;
-                    }
-                }
-                "lfs" => {
-                    if row(ui, "LFS pull") {
-                        pending = Pending::LfsPull;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "LFS push") {
-                        pending = Pending::LfsPush;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "Install LFS in repo") {
-                        pending = Pending::LfsInstall;
-                    }
-                    ui.add_space(12.0);
-                    if Self::outline_button(ui, "Back").clicked() {
-                        pending = Pending::NavRoot;
-                    }
-                }
-                _ => {
-                    if row(ui, "Pull") {
-                        pending = Pending::NavPull;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "Push") {
-                        pending = Pending::NavPush;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "Status") {
-                        pending = Pending::Status;
-                    }
-                    ui.add_space(8.0);
-                    if row(ui, "LFS") {
-                        pending = Pending::NavLfs;
-                    }
-                    ui.add_space(12.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new("Close").color(pal.accent))
-                                    .fill(egui::Color32::TRANSPARENT),
+            });
+
+        egui::Area::new(egui::Id::new("git_actions_modal"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::none()
+                    .fill(pal.panel)
+                    .rounding(egui::Rounding::same(16.0_f32))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        pal.border.gamma_multiply(0.45_f32),
+                    ))
+                    .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32))
+                    .show(ui, |ui| {
+                        ui.set_width(card_w);
+                        ui.label(
+                            egui::RichText::new(title)
+                                .size(18.0_f32)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.add_space(12.0_f32);
+
+                        let row = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(egui::RichText::new(label).size(14.0))
+                                    .fill(pal.high)
+                                    .rounding(egui::Rounding::same(10.0))
+                                    .min_size(egui::vec2(ui.available_width(), 40.0)),
                             )
                             .clicked()
-                        {
-                            pending = Pending::Close;
+                        };
+
+                        match step.as_str() {
+                            "pull" => {
+                                if row(ui, "Pull") {
+                                    pending = Pending::Pull;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "Pull with rebase") {
+                                    pending = Pending::PullRebase;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "LFS pull only") {
+                                    pending = Pending::LfsPull;
+                                }
+                                ui.add_space(12.0);
+                                if Self::outline_button(ui, "Back").clicked() {
+                                    pending = Pending::NavRoot;
+                                }
+                            }
+                            "push" => {
+                                if row(ui, "Push") {
+                                    pending = Pending::Push;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "Force push (with lease)") {
+                                    pending = Pending::ForcePush;
+                                }
+                                ui.add_space(12.0);
+                                if Self::outline_button(ui, "Back").clicked() {
+                                    pending = Pending::NavRoot;
+                                }
+                            }
+                            "lfs" => {
+                                if row(ui, "LFS pull") {
+                                    pending = Pending::LfsPull;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "LFS push") {
+                                    pending = Pending::LfsPush;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "Install LFS in repo") {
+                                    pending = Pending::LfsInstall;
+                                }
+                                ui.add_space(12.0);
+                                if Self::outline_button(ui, "Back").clicked() {
+                                    pending = Pending::NavRoot;
+                                }
+                            }
+                            _ => {
+                                if row(ui, "Pull") {
+                                    pending = Pending::NavPull;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "Push") {
+                                    pending = Pending::NavPush;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "Status") {
+                                    pending = Pending::Status;
+                                }
+                                ui.add_space(8.0);
+                                if row(ui, "LFS") {
+                                    pending = Pending::NavLfs;
+                                }
+                                ui.add_space(12.0);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("Close").color(pal.accent),
+                                                )
+                                                .fill(egui::Color32::TRANSPARENT),
+                                            )
+                                            .clicked()
+                                        {
+                                            pending = Pending::Close;
+                                        }
+                                    },
+                                );
+                            }
                         }
                     });
-                }
-            },
-        );
+            });
 
         let ctx = ui.ctx().clone();
         let Some(repo) = self.repo.clone() else {
