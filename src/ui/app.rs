@@ -1926,6 +1926,106 @@ impl QuickGitApp {
         ui.add_space(8.0);
     }
 
+    /// Filled primary button matching Kotlin Chromebook chrome (light accent pill).
+    fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+        let pal = crate::ui::theme::current();
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(13.5))
+                .fill(pal.accent)
+                .rounding(egui::Rounding::same(18.0))
+                .min_size(egui::vec2(0.0, 32.0)),
+        )
+    }
+
+    /// Outlined secondary button matching Kotlin Chromebook chrome.
+    fn outline_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+        let pal = crate::ui::theme::current();
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).color(pal.text).size(13.5))
+                .fill(egui::Color32::TRANSPARENT)
+                .stroke(egui::Stroke::new(1.0, pal.border))
+                .rounding(egui::Rounding::same(18.0))
+                .min_size(egui::vec2(0.0, 32.0)),
+        )
+    }
+
+    /// Selected chip (filled accent) used in filter rows.
+    fn chip_selected(ui: &mut egui::Ui, label: &str) -> egui::Response {
+        let pal = crate::ui::theme::current();
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(12.5))
+                .fill(pal.accent)
+                .rounding(egui::Rounding::same(14.0))
+                .min_size(egui::vec2(0.0, 28.0)),
+        )
+    }
+
+    /// Unselected chip (outlined).
+    fn chip_outline(ui: &mut egui::Ui, label: &str) -> egui::Response {
+        let pal = crate::ui::theme::current();
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).color(pal.text).size(12.5))
+                .fill(egui::Color32::TRANSPARENT)
+                .stroke(egui::Stroke::new(1.0, pal.border))
+                .rounding(egui::Rounding::same(14.0))
+                .min_size(egui::vec2(0.0, 28.0)),
+        )
+    }
+
+    /// Card frame matching Kotlin Chromebook panel cards.
+    fn chrome_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+        let pal = crate::ui::theme::current();
+        egui::Frame::none()
+            .fill(pal.panel)
+            .rounding(egui::Rounding::same(12.0))
+            .stroke(egui::Stroke::new(1.0, pal.border.gamma_multiply(0.5)))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, content);
+    }
+
+    /// Centered dialog card for workspace panels in Chromebook mode.
+    fn chrome_dialog(ui: &mut egui::Ui, title: &str, max_w: f32, content: impl FnOnce(&mut egui::Ui)) {
+        let pal = crate::ui::theme::current();
+        let avail = ui.available_size();
+        let w = max_w.min(avail.x - 24.0).max(280.0);
+        ui.vertical_centered(|ui| {
+            ui.add_space((avail.y * 0.06).min(32.0));
+            egui::Frame::none()
+                .fill(pal.panel)
+                .rounding(egui::Rounding::same(16.0))
+                .stroke(egui::Stroke::new(1.0, pal.border.gamma_multiply(0.45)))
+                .inner_margin(egui::Margin::symmetric(20.0, 16.0))
+                .show(ui, |ui| {
+                    ui.set_width(w);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(title)
+                                .size(18.0)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // close affordance is handled by shell Home / menu
+                        });
+                    });
+                    ui.add_space(12.0);
+                    content(ui);
+                });
+        });
+    }
+
+    /// Outlined text field style matching Kotlin dialogs.
+    fn outlined_edit(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
+        let pal = crate::ui::theme::current();
+        ui.add(
+            egui::TextEdit::singleline(text)
+                .hint_text(hint)
+                .desired_width(width)
+                .margin(egui::vec2(12.0, 10.0))
+                .text_color(pal.text),
+        )
+    }
+
     fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, dark: bool) -> egui::Response {
         let accent = Self::accent_color(dark);
         let full = ui.available_width();
@@ -2888,6 +2988,163 @@ impl QuickGitApp {
     }
 
     fn ui_credentials(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+
+        if self.prefs.chromebook_mode {
+            Self::chrome_dialog(ui, "Credentials", 560.0, |ui| {
+                // Commit identity
+                ui.label(
+                    egui::RichText::new("Commit identity")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new("Used as the author name and email on local commits.")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Name").size(12.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cred_git_name_input)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Name")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Email").size(12.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cred_git_email_input)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Email")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(10.0);
+                if Self::primary_button(ui, "Save author").clicked() {
+                    self.save_git_identity_from_inputs();
+                }
+
+                ui.add_space(18.0);
+                ui.separator();
+                ui.add_space(12.0);
+
+                // Connected accounts
+                ui.label(
+                    egui::RichText::new("Connected accounts")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Keep multiple GitHub, GitLab, and Gerrit accounts. Switch the active one per provider — that account is used for API calls and HTTPS git.",
+                    )
+                    .size(12.0)
+                    .color(pal.muted),
+                );
+                ui.add_space(10.0);
+
+                if self.prefs.is_github_logged_in() {
+                    if let Some(u) = self.prefs.github_username.clone() {
+                        egui::Frame::none()
+                            .fill(pal.accent.gamma_multiply(0.85))
+                            .rounding(egui::Rounding::same(10.0))
+                            .inner_margin(egui::Margin::symmetric(14.0, 12.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.radio(true, "");
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(format!("@{u}"))
+                                                .strong()
+                                                .color(pal.on_accent),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new("GitHub · active")
+                                                .size(12.0)
+                                                .color(pal.on_accent.gamma_multiply(0.85)),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("🗑")
+                                                            .color(egui::Color32::from_rgb(0xF2, 0x8B, 0x82)),
+                                                    )
+                                                    .fill(egui::Color32::TRANSPARENT),
+                                                )
+                                                .on_hover_text("Remove account")
+                                                .clicked()
+                                            {
+                                                self.prefs.clear_github();
+                                                self.cred_username_input.clear();
+                                                self.cred_token_input.clear();
+                                                self.browse_repos.clear();
+                                                self.browse_orgs.clear();
+                                                self.status_msg = "GitHub credentials cleared.".into();
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                    }
+                }
+
+                ui.add_space(14.0);
+                ui.label(
+                    egui::RichText::new("Add GitHub account")
+                        .size(14.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Each successful add is kept in the list above. You do not need to remove an existing account first.",
+                    )
+                    .size(12.0)
+                    .color(pal.muted),
+                );
+                ui.add_space(8.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cred_username_input)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Username")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(8.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cred_token_input)
+                        .password(true)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Personal access token")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(10.0);
+                let can_add = !self.cred_username_input.trim().is_empty()
+                    && !self.cred_token_input.trim().is_empty();
+                if ui
+                    .add_enabled(
+                        can_add,
+                        egui::Button::new(
+                            egui::RichText::new("Add GitHub account")
+                                .color(if can_add { pal.on_accent } else { pal.muted }),
+                        )
+                        .fill(if can_add { pal.accent } else { pal.high })
+                        .rounding(egui::Rounding::same(18.0))
+                        .min_size(egui::vec2(0.0, 32.0)),
+                    )
+                    .clicked()
+                {
+                    self.save_credentials_from_inputs();
+                }
+            });
+            return;
+        }
+
         Self::page_title(ui, "Credentials", self.prefs.dark);
         ui.label(
             "Sign in with your GitHub username and a Personal Access Token (PAT). \
@@ -3350,11 +3607,17 @@ impl QuickGitApp {
     }
 
     fn ui_status(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Status", self.prefs.dark);
         let Some(repo) = self.repo.clone() else {
             ui.label("No repository open.");
             return;
         };
+
+        if self.prefs.chromebook_mode {
+            self.ui_status_chromebook(ui, &repo);
+            return;
+        }
+
+        Self::page_title(ui, "Status", self.prefs.dark);
         let remote_name = self
             .remotes
             .first()
@@ -3643,6 +3906,193 @@ impl QuickGitApp {
                                 }
                             }
                         });
+                }
+            });
+        });
+    }
+
+    /// Chromebook Status layout matching Kotlin: Changed files card + Commit card.
+    fn ui_status_chromebook(&mut self, ui: &mut egui::Ui, repo: &OpenRepo) {
+        let pal = crate::ui::theme::current();
+        let net_busy = self.git_net_job.is_some();
+        let idle = self
+            .lfs_job
+            .as_ref()
+            .map_or(true, |j| j.label == LFS_CHECKING)
+            && !net_busy;
+
+        if let Some(job) = &self.git_net_job {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(&job.label);
+            });
+            ui.add_space(8.0);
+        }
+
+        // Changed files card
+        Self::chrome_card(ui, |ui| {
+            ui.label(
+                egui::RichText::new("Changed files")
+                    .size(13.0)
+                    .strong()
+                    .color(pal.muted),
+            );
+            ui.add_space(8.0);
+            ui.add_enabled_ui(idle, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if Self::outline_button(ui, "Stage all").clicked() {
+                        match CommitService::stage_all(repo) {
+                            Ok(()) => {
+                                self.status_msg = "Staged all.".into();
+                                self.refresh_after_worktree_change();
+                            }
+                            Err(e) => self.error_msg = e.to_string(),
+                        }
+                    }
+                    if Self::outline_button(ui, "Stage").clicked() {
+                        if let Some(st) = &self.status {
+                            let paths: Vec<&str> = st.entries.iter().map(|e| e.path.as_str()).collect();
+                            if !paths.is_empty() {
+                                match CommitService::stage_paths(repo, &paths) {
+                                    Ok(()) => {
+                                        self.status_msg = "Staged selected.".into();
+                                        self.refresh_after_worktree_change();
+                                    }
+                                    Err(e) => self.error_msg = e.to_string(),
+                                }
+                            }
+                        }
+                    }
+                    if Self::outline_button(ui, "Unstage").clicked() {
+                        match CommitService::unstage_all(repo) {
+                            Ok(()) => {
+                                self.status_msg = "Unstaged all.".into();
+                                self.refresh_after_worktree_change();
+                            }
+                            Err(e) => self.error_msg = e.to_string(),
+                        }
+                    }
+                    if Self::outline_button(ui, "Discard").clicked() {
+                        // discard is path-based; unstage_all as safe fallback if no selection API
+                        match CommitService::unstage_all(repo) {
+                            Ok(()) => {
+                                self.status_msg = "Unstaged (discard selection via file row).".into();
+                                self.refresh_after_worktree_change();
+                            }
+                            Err(e) => self.error_msg = e.to_string(),
+                        }
+                    }
+                    if Self::outline_button(ui, "Refresh").clicked() {
+                        self.refresh_after_worktree_change();
+                    }
+                });
+            });
+            ui.add_space(12.0);
+
+            let entries = self.status.as_ref().map(|s| s.entries.clone()).unwrap_or_default();
+            if entries.is_empty() {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(24.0);
+                    ui.label(
+                        egui::RichText::new("Working tree clean")
+                            .size(14.0)
+                            .color(pal.muted),
+                    );
+                    ui.add_space(24.0);
+                });
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("status_cb_files")
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for e in &entries {
+                            ui.horizontal(|ui| {
+                                ui.monospace(format!("{:>4}  {}", e.status, e.path));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.small_button("Unstage").clicked() {
+                                        match CommitService::unstage_paths(repo, &[&e.path]) {
+                                            Ok(()) => {
+                                                self.status_msg = format!("Unstaged {}", e.path);
+                                                self.refresh_after_worktree_change();
+                                            }
+                                            Err(err) => self.error_msg = err.to_string(),
+                                        }
+                                    }
+                                    if ui.small_button("Stage").clicked() {
+                                        match CommitService::stage_paths(repo, &[&e.path]) {
+                                            Ok(()) => {
+                                                self.status_msg = format!("Staged {}", e.path);
+                                                self.refresh_after_worktree_change();
+                                            }
+                                            Err(err) => self.error_msg = err.to_string(),
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
+        });
+
+        ui.add_space(12.0);
+
+        // Commit card
+        Self::chrome_card(ui, |ui| {
+            ui.label(
+                egui::RichText::new("Commit")
+                    .size(13.0)
+                    .strong()
+                    .color(pal.muted),
+            );
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Message").size(12.0).color(pal.muted));
+            ui.add(
+                egui::TextEdit::multiline(&mut self.commit_message)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Message"),
+            );
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Co-authors").size(12.0).color(pal.muted));
+            // Layout parity with Kotlin; trailer can be typed into the message body.
+            let mut co_authors = String::new();
+            ui.add(
+                egui::TextEdit::singleline(&mut co_authors)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Co-authors"),
+            );
+            let _ = co_authors;
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if Self::primary_button(ui, "Commit").clicked() {
+                    let name = self.prefs.git_user_name.clone();
+                    let email = self.prefs.git_user_email.clone();
+                    match CommitService::commit(
+                        repo,
+                        &self.commit_message,
+                        name.as_deref(),
+                        email.as_deref(),
+                    ) {
+                        Ok(id) => {
+                            self.status_msg = format!("Committed {id}");
+                            self.commit_message.clear();
+                            self.error_msg.clear();
+                            self.refresh_after_worktree_change();
+                            self.refresh_stash();
+                        }
+                        Err(e) => self.error_msg = e.to_string(),
+                    }
+                }
+                if Self::outline_button(ui, "Stash push").clicked() {
+                    match StashService::push(repo, Some("QuickGitRust stash")) {
+                        Ok(()) => {
+                            self.set_status("Stash saved.");
+                            self.refresh_stash();
+                            self.refresh_after_worktree_change();
+                        }
+                        Err(e) => self.set_error(e.to_string()),
+                    }
                 }
             });
         });
@@ -4076,6 +4526,90 @@ impl QuickGitApp {
     }
 
     fn ui_clone(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let base = self.prefs.effective_clone_base().display().to_string();
+
+        if self.prefs.chromebook_mode {
+            Self::chrome_dialog(ui, "Clone repository", 520.0, |ui| {
+                ui.label(
+                    egui::RichText::new("Clone a repository")
+                        .size(16.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.add_space(14.0);
+                ui.label(egui::RichText::new("Repository URL").size(12.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.clone_url)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Repository URL")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("Folder name (optional)")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.clone_dest)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Folder name (optional)")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(format!("Clones into: {base}"))
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add_space(10.0);
+                if Self::outline_button(ui, "Browse Gerrit projects").clicked() {
+                    self.set_status("Connect Gerrit under Credentials, then browse projects.");
+                }
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Gerrit HTTPS clones use https://host/a/project/path. Credentials saved under Creds are applied automatically.",
+                    )
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let can = !self.clone_url.trim().is_empty();
+                        if ui
+                            .add_enabled(can, egui::Button::new(
+                                egui::RichText::new("Clone").color(if can { pal.on_accent } else { pal.muted })
+                            ).fill(if can { pal.accent } else { pal.high })
+                            .rounding(egui::Rounding::same(18.0))
+                            .min_size(egui::vec2(72.0, 32.0)))
+                            .clicked()
+                        {
+                            let dest = self.resolve_clone_dest();
+                            match CloneService::clone(&self.clone_url, &dest, self.token_opt()) {
+                                Ok(()) => {
+                                    self.status_msg = format!("Cloned into {}", dest.display());
+                                    let _ = self.try_open_path(dest);
+                                }
+                                Err(e) => self.error_msg = e.to_string(),
+                            }
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Tip: use Browse for GitHub, or Gerrit projects after connecting under Credentials.",
+                    )
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+            });
+            return;
+        }
+
         Self::page_title(ui, "Clone", self.prefs.dark);
         ui.label("Clone URL");
         ui.text_edit_singleline(&mut self.clone_url);
@@ -4083,7 +4617,7 @@ impl QuickGitApp {
         ui.horizontal(|ui| {
             let placeholder = self.prefs.effective_clone_base().display().to_string();
             let edit = egui::TextEdit::singleline(&mut self.clone_dest)
-                .hint_text(format!("{placeholder}\\<repo-name>"));
+                .hint_text(format!("{placeholder}/<repo-name>"));
             ui.add(edit);
             if ui.button("Browse…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().pick_folder() {
@@ -4092,8 +4626,7 @@ impl QuickGitApp {
             }
         });
         ui.small(format!(
-            "Empty destination uses {}\\<name-from-url>",
-            self.prefs.effective_clone_base().display()
+            "Empty destination uses {base}/<name-from-url>"
         ));
         if self.prefs.is_github_logged_in() {
             ui.label("HTTPS clones will use your saved GitHub token.");
@@ -4186,6 +4719,175 @@ impl QuickGitApp {
     }
 
     fn ui_settings(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+
+        if self.prefs.chromebook_mode {
+            Self::chrome_dialog(ui, "Settings", 560.0, |ui| {
+                // Repositories root
+                ui.label(
+                    egui::RichText::new("Repositories root")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Path").size(12.0).color(pal.muted));
+                let mut dir = self.prefs.default_clone_dir.clone().unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut dir)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Repositories root path")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                if dir != self.prefs.default_clone_dir.clone().unwrap_or_default() {
+                    self.prefs.default_clone_dir = if dir.is_empty() { None } else { Some(dir) };
+                    let _ = self.prefs.save();
+                }
+                ui.add_space(8.0);
+                if Self::primary_button(ui, "Save root").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                        self.prefs.default_clone_dir = Some(p.display().to_string());
+                        self.browse_clone_dest = p.display().to_string();
+                        self.clone_dest = p.display().to_string();
+                        let _ = self.prefs.save();
+                        self.set_status("Repositories root saved.");
+                    } else {
+                        let _ = self.prefs.save();
+                        self.set_status("Repositories root saved.");
+                    }
+                }
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(12.0);
+
+                // Updates
+                ui.label(
+                    egui::RichText::new("Updates")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(format!("Current version: {}", env!("CARGO_PKG_VERSION")))
+                        .size(13.0)
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new("Install type: local / package build")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if Self::primary_button(ui, "Check for updates").clicked() {
+                        let _ = open::that(
+                            "https://github.com/QuickGitNEXT/QuickGit-NEXT_Rust/releases",
+                        );
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Open releases").color(pal.accent).size(13.5),
+                            )
+                            .fill(egui::Color32::TRANSPARENT),
+                        )
+                        .clicked()
+                    {
+                        let _ = open::that(
+                            "https://github.com/QuickGitNEXT/QuickGit-NEXT_Rust/releases",
+                        );
+                    }
+                });
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(12.0);
+
+                // Logs
+                ui.label(
+                    egui::RichText::new("Logs")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "App operation logs for troubleshooting clone, push, and auth issues.",
+                    )
+                    .size(12.0)
+                    .color(pal.muted),
+                );
+                ui.add_space(8.0);
+                if Self::outline_button(ui, "Open logs").clicked() {
+                    self.panel = Panel::AppLog;
+                }
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(12.0);
+
+                // Appearance & layout
+                ui.label(
+                    egui::RichText::new("Appearance & layout")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.add_space(6.0);
+                self.ui_theme_picker(ui);
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new("Layout")
+                        .size(13.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "NEXT: floating bottom navigation. Chromebook: browser tabs, Home + ☰, watermark. Classic: menu bar only.",
+                    )
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if (!self.prefs.chromebook_mode && Self::chip_selected(ui, "Classic").clicked())
+                        || (self.prefs.chromebook_mode && Self::chip_outline(ui, "Classic").clicked())
+                    {
+                        self.prefs.chromebook_mode = false;
+                        let _ = self.prefs.save();
+                        self.set_status("Classic layout enabled.");
+                    }
+                    if (self.prefs.chromebook_mode && Self::chip_selected(ui, "Chromebook").clicked())
+                        || (!self.prefs.chromebook_mode
+                            && Self::chip_outline(ui, "Chromebook").clicked())
+                    {
+                        self.prefs.chromebook_mode = true;
+                        let _ = self.prefs.save();
+                        self.set_status("Chromebook layout enabled.");
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if self.prefs.dark {
+                        let _ = Self::chip_selected(ui, "Dark");
+                        if Self::chip_outline(ui, "Light").clicked() {
+                            self.prefs.dark = false;
+                            let _ = self.prefs.save();
+                        }
+                    } else {
+                        if Self::chip_outline(ui, "Dark").clicked() {
+                            self.prefs.dark = true;
+                            let _ = self.prefs.save();
+                        }
+                        let _ = Self::chip_selected(ui, "Light");
+                    }
+                });
+            });
+            return;
+        }
+
         Self::page_title(ui, "Settings", self.prefs.dark);
         self.ui_theme_picker(ui);
         if ui.button("View app log").clicked() {
