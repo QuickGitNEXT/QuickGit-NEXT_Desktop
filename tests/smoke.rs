@@ -1,5 +1,5 @@
-use quickgit_rust::features::{CommitService, HistoryService, StatusService};
-use quickgit_rust::git::OpenRepo;
+use quickgitnext::features::{CommitService, HistoryService, StatusService};
+use quickgitnext::git::OpenRepo;
 use std::fs;
 use std::process::Command;
 use tempfile::tempdir;
