@@ -4896,10 +4896,13 @@ impl QuickGitApp {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("↻").on_hover_text("Refresh").clicked() {
-                    self.refresh_actions();
+                    self.load_actions();
                 }
                 if ui
-                    .add_enabled(!self.workflows.is_empty(), egui::Button::new("Run workflow…"))
+                    .add_enabled(
+                        !self.workflows.is_empty(),
+                        egui::Button::new("Run workflow…"),
+                    )
                     .clicked()
                 {
                     if self.workflow_selected.is_none() {
@@ -4915,7 +4918,7 @@ impl QuickGitApp {
         ui.add_space(8.0);
 
         // Workflow runs card list with 4px status color bar
-        if self.workflow_runs.is_empty() {
+        if self.actions.is_empty() {
             ui.label(
                 egui::RichText::new("No workflow runs")
                     .color(pal.muted)
@@ -4924,15 +4927,7 @@ impl QuickGitApp {
             return;
         }
 
-        let runs_snapshot: Vec<_> = self
-            .workflow_runs
-            .iter()
-            .filter(|r| match self.workflow_selected {
-                Some(wid) => r.workflow_id == Some(wid),
-                None => true,
-            })
-            .cloned()
-            .collect();
+        let runs_snapshot: Vec<_> = self.actions.clone();
 
         egui::ScrollArea::vertical()
             .id_salt("actions_cb_runs_scroll")
@@ -4951,8 +4946,8 @@ impl QuickGitApp {
                         _ => pal.muted,
                     };
                     egui::Frame::group(ui.style())
-                        .inner_margin(egui::Margin::same(10))
-                        .corner_radius(egui::CornerRadius::same(8))
+                        .inner_margin(egui::Margin::same(10.0))
+                        .rounding(egui::Rounding::same(8.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (bar_rect, _) = ui.allocate_exact_size(
@@ -4961,7 +4956,7 @@ impl QuickGitApp {
                                 );
                                 ui.painter().rect_filled(
                                     bar_rect,
-                                    egui::CornerRadius::same(2),
+                                    egui::Rounding::same(2.0),
                                     status_color,
                                 );
                                 ui.add_space(10.0);
@@ -4978,9 +4973,7 @@ impl QuickGitApp {
                                         run.conclusion.as_deref().unwrap_or("—"),
                                         run.head_branch
                                     );
-                                    ui.label(
-                                        egui::RichText::new(sub).size(12.0).color(pal.muted),
-                                    );
+                                    ui.label(egui::RichText::new(sub).size(12.0).color(pal.muted));
                                 });
                             });
                         });
