@@ -1930,10 +1930,14 @@ impl QuickGitApp {
     fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(13.5_f32))
-                .fill(pal.accent)
-                .rounding(egui::Rounding::same(18.0_f32))
-                .min_size(egui::vec2(0.0_f32, 32.0_f32)),
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .color(pal.on_accent)
+                    .size(13.5_f32),
+            )
+            .fill(pal.accent)
+            .rounding(egui::Rounding::same(18.0_f32))
+            .min_size(egui::vec2(0.0_f32, 32.0_f32)),
         )
     }
 
@@ -1953,10 +1957,14 @@ impl QuickGitApp {
     fn chip_selected(ui: &mut egui::Ui, label: &str) -> egui::Response {
         let pal = crate::ui::theme::current();
         ui.add(
-            egui::Button::new(egui::RichText::new(label).color(pal.on_accent).size(12.5_f32))
-                .fill(pal.accent)
-                .rounding(egui::Rounding::same(14.0_f32))
-                .min_size(egui::vec2(0.0_f32, 28.0_f32)),
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .color(pal.on_accent)
+                    .size(12.5_f32),
+            )
+            .fill(pal.accent)
+            .rounding(egui::Rounding::same(14.0_f32))
+            .min_size(egui::vec2(0.0_f32, 28.0_f32)),
         )
     }
 
@@ -1978,7 +1986,10 @@ impl QuickGitApp {
         egui::Frame::none()
             .fill(pal.panel)
             .rounding(egui::Rounding::same(12.0_f32))
-            .stroke(egui::Stroke::new(1.0_f32, pal.border.gamma_multiply(0.5_f32)))
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                pal.border.gamma_multiply(0.5_f32),
+            ))
             .inner_margin(egui::Margin::same(16.0_f32))
             .show(ui, content);
     }
@@ -3063,8 +3074,11 @@ impl QuickGitApp {
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        egui::RichText::new("🗑")
-                                                            .color(egui::Color32::from_rgb(0xF2, 0x8B, 0x82)),
+                                                        egui::RichText::new("🗑").color(
+                                                            egui::Color32::from_rgb(
+                                                                0xF2, 0x8B, 0x82,
+                                                            ),
+                                                        ),
                                                     )
                                                     .fill(egui::Color32::TRANSPARENT),
                                                 )
@@ -3076,7 +3090,8 @@ impl QuickGitApp {
                                                 self.cred_token_input.clear();
                                                 self.browse_repos.clear();
                                                 self.browse_orgs.clear();
-                                                self.status_msg = "GitHub credentials cleared.".into();
+                                                self.status_msg =
+                                                    "GitHub credentials cleared.".into();
                                             }
                                         },
                                     );
@@ -3121,8 +3136,11 @@ impl QuickGitApp {
                     .add_enabled(
                         can_add,
                         egui::Button::new(
-                            egui::RichText::new("Add GitHub account")
-                                .color(if can_add { pal.on_accent } else { pal.muted }),
+                            egui::RichText::new("Add GitHub account").color(if can_add {
+                                pal.on_accent
+                            } else {
+                                pal.muted
+                            }),
                         )
                         .fill(if can_add { pal.accent } else { pal.high })
                         .rounding(egui::Rounding::same(18.0))
@@ -4021,8 +4039,7 @@ impl QuickGitApp {
                                         if ui.small_button("Stage").clicked() {
                                             match CommitService::stage_paths(repo, &[&e.path]) {
                                                 Ok(()) => {
-                                                    self.status_msg =
-                                                        format!("Staged {}", e.path);
+                                                    self.status_msg = format!("Staged {}", e.path);
                                                     self.refresh_after_worktree_change();
                                                 }
                                                 Err(err) => self.error_msg = err.to_string(),
@@ -4592,13 +4609,11 @@ impl QuickGitApp {
                         if ui
                             .add_enabled(
                                 can,
-                                egui::Button::new(
-                                    egui::RichText::new("Clone").color(if can {
-                                        pal.on_accent
-                                    } else {
-                                        pal.muted
-                                    }),
-                                )
+                                egui::Button::new(egui::RichText::new("Clone").color(if can {
+                                    pal.on_accent
+                                } else {
+                                    pal.muted
+                                }))
                                 .fill(if can { pal.accent } else { pal.high })
                                 .rounding(egui::Rounding::same(18.0))
                                 .min_size(egui::vec2(72.0, 32.0)),
@@ -4643,9 +4658,7 @@ impl QuickGitApp {
                 }
             }
         });
-        ui.small(format!(
-            "Empty destination uses {base}/<name-from-url>"
-        ));
+        ui.small(format!("Empty destination uses {base}/<name-from-url>"));
         if self.prefs.is_github_logged_in() {
             ui.label("HTTPS clones will use your saved GitHub token.");
         }
