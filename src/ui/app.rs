@@ -4865,6 +4865,130 @@ impl QuickGitApp {
         ui.add_space(2.0_f32);
     }
 
+    /// Actions screen matching Kotlin Chromebook mode layout:
+    /// workflow filter chips, status filter chips, "Run workflow…" button,
+    /// refresh button, and card list with 4px left status color bars.
+    fn ui_actions_chromebook(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+
+        // Row 1: Workflow filter chips
+        ui.horizontal_wrapped(|ui| {
+            let all_sel = self.workflow_selected.is_none();
+            if ui.selectable_label(all_sel, "All workflows").clicked() {
+                self.workflow_selected = None;
+            }
+            let wfs: Vec<(u64, String)> = self
+                .workflows
+                .iter()
+                .map(|w| (w.id, w.name.clone()))
+                .collect();
+            for (id, name) in wfs {
+                let sel = self.workflow_selected == Some(id);
+                if ui.selectable_label(sel, name).clicked() {
+                    self.workflow_selected = Some(id);
+                }
+            }
+        });
+
+        ui.add_space(6.0);
+
+        // Row 2: Run workflow… + Refresh
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("↻").on_hover_text("Refresh").clicked() {
+                    self.refresh_actions();
+                }
+                if ui
+                    .add_enabled(!self.workflows.is_empty(), egui::Button::new("Run workflow…"))
+                    .clicked()
+                {
+                    if self.workflow_selected.is_none() {
+                        if let Some(first) = self.workflows.first() {
+                            self.workflow_selected = Some(first.id);
+                        }
+                    }
+                    self.load_workflow_inputs_for_selected();
+                }
+            });
+        });
+
+        ui.add_space(8.0);
+
+        // Workflow runs card list with 4px status color bar
+        if self.workflow_runs.is_empty() {
+            ui.label(
+                egui::RichText::new("No workflow runs")
+                    .color(pal.muted)
+                    .size(13.0),
+            );
+            return;
+        }
+
+        let runs_snapshot: Vec<_> = self
+            .workflow_runs
+            .iter()
+            .filter(|r| match self.workflow_selected {
+                Some(wid) => r.workflow_id == Some(wid),
+                None => true,
+            })
+            .cloned()
+            .collect();
+
+        egui::ScrollArea::vertical()
+            .id_salt("actions_cb_runs_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for run in runs_snapshot {
+                    let status_color = match (run.status.as_str(), run.conclusion.as_deref()) {
+                        (_, Some("success")) => egui::Color32::from_rgb(0x2E, 0xA0, 0x43),
+                        (_, Some("failure")) | (_, Some("timed_out")) => {
+                            egui::Color32::from_rgb(0xDA, 0x36, 0x33)
+                        }
+                        (_, Some("cancelled")) => pal.muted,
+                        ("in_progress", _) | ("queued", _) => {
+                            egui::Color32::from_rgb(0xD2, 0x99, 0x22)
+                        }
+                        _ => pal.muted,
+                    };
+                    egui::Frame::group(ui.style())
+                        .inner_margin(egui::Margin::same(10))
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (bar_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(4.0, 44.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    bar_rect,
+                                    egui::CornerRadius::same(2),
+                                    status_color,
+                                );
+                                ui.add_space(10.0);
+                                ui.vertical(|ui| {
+                                    let title = if run.name.is_empty() {
+                                        format!("Run #{}", run.id)
+                                    } else {
+                                        run.name.clone()
+                                    };
+                                    ui.label(egui::RichText::new(title).strong().size(13.5));
+                                    let sub = format!(
+                                        "{} · {} · {}",
+                                        run.status,
+                                        run.conclusion.as_deref().unwrap_or("—"),
+                                        run.head_branch
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(sub).size(12.0).color(pal.muted),
+                                    );
+                                });
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+    }
+
     fn ui_actions(&mut self, ui: &mut egui::Ui) {
         Self::page_title(ui, "Actions", self.prefs.dark);
         self.ui_hosted_toolbar(ui, "actions");
