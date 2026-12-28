@@ -18,7 +18,6 @@ pub enum ShellAction {
     Back,
 }
 
-
 /// Optional promoted page header (workflow run, etc.) on the title bar line,
 /// matching Kotlin `ChromePageHeaderController` in `ChromebookShell.kt`.
 #[derive(Debug, Clone, Default)]
@@ -318,7 +317,6 @@ pub fn resize_edges(ctx: &egui::Context) {
     }
 }
 
-
 /// Draw the title bar with an optional promoted `PageHeader` matching Kotlin `ChromebookShell`.
 pub fn title_bar_with_header(
     ui: &mut egui::Ui,
@@ -336,7 +334,11 @@ pub fn title_bar_with_header(
             let (bar, _) = ui.allocate_exact_size(egui::vec2(width, BAR_HEIGHT), Sense::hover());
             let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
 
-            let drag = ui.interact(bar, ui.id().with("titlebar_drag_ph"), Sense::click_and_drag());
+            let drag = ui.interact(
+                bar,
+                ui.id().with("titlebar_drag_ph"),
+                Sense::click_and_drag(),
+            );
             if drag.double_clicked() {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
@@ -345,7 +347,8 @@ pub fn title_bar_with_header(
             }
 
             const RIGHT: f32 = 40.0 * 2.0 + 4.0 + 36.0 * 3.0 + 2.0;
-            let right = egui::Rect::from_min_max(egui::pos2(bar.right() - RIGHT, bar.top()), bar.max);
+            let right =
+                egui::Rect::from_min_max(egui::pos2(bar.right() - RIGHT, bar.top()), bar.max);
             let left = egui::Rect::from_min_max(
                 egui::pos2(bar.left() + 6.0, bar.top() + 4.0),
                 egui::pos2(right.left() - 4.0, bar.bottom()),
@@ -383,8 +386,14 @@ pub fn title_bar_with_header(
                 egui::UiBuilder::new().max_rect(right).layout(layout),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    if button(ui, Glyph::Icon(ChromeIcon::Home), 40.0, 18.0, "Repositories")
-                        .clicked()
+                    if button(
+                        ui,
+                        Glyph::Icon(ChromeIcon::Home),
+                        40.0,
+                        18.0,
+                        "Repositories",
+                    )
+                    .clicked()
                     {
                         out = Some(ShellAction::Home);
                     }
