@@ -7271,9 +7271,9 @@ impl QuickGitApp {
                 );
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if Self::outline_button(ui, "Refresh").clicked() {}
-                    if Self::outline_button(ui, "New page").clicked() {}
-                    if Self::primary_button(ui, "Save & push").clicked() {}
+                    let _ = Self::outline_button(ui, "Refresh").clicked();
+                    let _ = Self::outline_button(ui, "New page").clicked();
+                    let _ = Self::primary_button(ui, "Save & push").clicked();
                 });
                 ui.add_space(24.0);
                 ui.label(
@@ -7303,9 +7303,8 @@ impl QuickGitApp {
                 if Self::outline_button(ui, "Refresh").clicked() {
                     self.wiki_scan_pages();
                 }
-                if Self::outline_button(ui, "New page").clicked() {
-                    // name field below
-                }
+                // "New page" focuses the name field below; no extra action yet.
+                let _ = Self::outline_button(ui, "New page").clicked();
                 if Self::primary_button(ui, "Save & push").clicked() {
                     self.wiki_save_page(ui.ctx());
                 }
