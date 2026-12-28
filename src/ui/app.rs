@@ -5530,9 +5530,7 @@ impl QuickGitApp {
                 cols[1].add_space(6.0);
                 cols[1].horizontal(|ui| {
                     ui.label(egui::RichText::new("Browse tree").strong().size(12.5));
-                    if !self.history_tree_dir.is_empty()
-                        && ui.small_button("↑ up").clicked()
-                    {
+                    if !self.history_tree_dir.is_empty() && ui.small_button("↑ up").clicked() {
                         let mut parts: Vec<&str> = self
                             .history_tree_dir
                             .split('/')
