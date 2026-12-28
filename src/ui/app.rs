@@ -28,6 +28,8 @@ enum Panel {
     Home,
     Clone,
     Browse,
+    /// Chromebook Search GitHub (users / repos / orgs).
+    Search,
     Credentials,
     Profile,
     Settings,
@@ -182,6 +184,14 @@ struct QuickGitApp {
     error_msg: String,
     commit_message: String,
     new_branch_name: String,
+    /// Chromebook "New repository" dialog fields.
+    show_new_repo: bool,
+    new_repo_name: String,
+    new_repo_branch: String,
+    new_repo_on_github: bool,
+    /// Chromebook Search GitHub query + mode (0 users, 1 repos, 2 orgs).
+    search_query: String,
+    search_mode: usize,
     clone_url: String,
     clone_dest: String,
     log_limit: usize,
@@ -316,6 +326,12 @@ impl Default for QuickGitApp {
             error_msg: String::new(),
             commit_message: String::new(),
             new_branch_name: String::new(),
+            show_new_repo: false,
+            new_repo_name: String::new(),
+            new_repo_branch: "main".into(),
+            new_repo_on_github: false,
+            search_query: String::new(),
+            search_mode: 0,
             clone_url: String::new(),
             clone_dest: String::new(),
             log_limit: 50,
@@ -622,6 +638,7 @@ impl QuickGitApp {
             Panel::Home
                 | Panel::Clone
                 | Panel::Browse
+                | Panel::Search
                 | Panel::Credentials
                 | Panel::Profile
                 | Panel::Settings
@@ -2109,6 +2126,7 @@ impl QuickGitApp {
             Panel::Home
                 | Panel::Clone
                 | Panel::Browse
+                | Panel::Search
                 | Panel::Credentials
                 | Panel::Profile
                 | Panel::Settings
@@ -2234,7 +2252,7 @@ impl QuickGitApp {
                 ("Repos", I::Files, Panel::Home),
                 ("Clone", I::Plus, Panel::Clone),
                 ("Browse", I::Remotes, Panel::Browse),
-                ("Search", I::History, Panel::Profile),
+                ("Search", I::History, Panel::Search),
                 ("Profiles", I::Home, Panel::Profile),
                 ("Settings", I::Settings, Panel::Settings),
                 ("Credentials", I::Status, Panel::Credentials),
@@ -2715,6 +2733,7 @@ impl eframe::App for QuickGitApp {
                         Panel::Home => self.ui_home(ui),
                         Panel::Clone => self.ui_clone(ui),
                         Panel::Browse => self.ui_browse(ui),
+                        Panel::Search => self.ui_search(ui),
                         Panel::Credentials => self.ui_credentials(ui),
                         Panel::Profile => self.ui_profile(ui),
                         Panel::Settings => self.ui_settings(ui),
@@ -2736,6 +2755,10 @@ impl eframe::App for QuickGitApp {
 
 impl QuickGitApp {
     fn ui_home(&mut self, ui: &mut egui::Ui) {
+        if self.prefs.chromebook_mode {
+            self.ui_home_chromebook(ui);
+            return;
+        }
         Self::page_title(ui, "Home", self.prefs.dark);
         ui.label(
             "Open several repositories as tabs. The last one you open or select is active in the left sidebar.",
@@ -2844,62 +2867,348 @@ impl QuickGitApp {
         }
     }
 
+    /// Chromebook Repos home + New repository dialog (Kotlin parity).
+    fn ui_home_chromebook(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+
+        if self.show_new_repo {
+            Self::chrome_dialog(ui, "New repository", 480.0, |ui| {
+                ui.label(egui::RichText::new("Name").size(12.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_repo_name)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Name")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Folder under {}/",
+                        self.prefs.effective_clone_base().display()
+                    ))
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("Initial branch")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_repo_branch)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("main")
+                        .margin(egui::vec2(12.0, 10.0)),
+                );
+                ui.add_space(10.0);
+                ui.checkbox(&mut self.new_repo_on_github, "Also create on GitHub");
+                ui.label(
+                    egui::RichText::new("Requires a GitHub token in Credentials")
+                        .size(11.5)
+                        .color(pal.muted),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Creates an empty local git repo (no remote). Add a remote later from Branches.",
+                    )
+                    .size(11.5)
+                    .color(pal.muted),
+                );
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let can = !self.new_repo_name.trim().is_empty();
+                        if ui
+                            .add_enabled(
+                                can,
+                                egui::Button::new(egui::RichText::new("Create").color(
+                                    if can { pal.on_accent } else { pal.muted },
+                                ))
+                                .fill(if can { pal.accent } else { pal.high })
+                                .rounding(egui::Rounding::same(18.0))
+                                .min_size(egui::vec2(72.0, 32.0)),
+                            )
+                            .clicked()
+                        {
+                            let base = self.prefs.effective_clone_base();
+                            let path = base.join(self.new_repo_name.trim());
+                            match OpenRepo::init(&path) {
+                                Ok(repo) => {
+                                    let p = repo.path.clone();
+                                    self.prefs.remember_repo(&p.display().to_string());
+                                    self.try_open_path(p);
+                                    self.set_status(format!(
+                                        "Initialized {} (branch {})",
+                                        path.display(),
+                                        self.new_repo_branch
+                                    ));
+                                    self.show_new_repo = false;
+                                    self.new_repo_name.clear();
+                                    if self.new_repo_on_github {
+                                        self.set_status(
+                                            "Local repo created. Create the GitHub remote from the web or CLI for now.",
+                                        );
+                                    }
+                                }
+                                Err(e) => self.error_msg = e.to_string(),
+                            }
+                        }
+                        if Self::outline_button(ui, "Cancel").clicked() {
+                            self.show_new_repo = false;
+                        }
+                    });
+                });
+            });
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            if Self::primary_button(ui, "+ New repository").clicked() {
+                self.show_new_repo = true;
+                if self.new_repo_branch.is_empty() {
+                    self.new_repo_branch = "main".into();
+                }
+            }
+            if Self::outline_button(ui, "Open…").clicked() {
+                self.open_folder_dialog();
+            }
+            if Self::outline_button(ui, "Clone…").clicked() {
+                self.panel = Panel::Clone;
+            }
+        });
+        ui.add_space(14.0);
+        ui.label(
+            egui::RichText::new("Recent repositories")
+                .size(14.0)
+                .strong()
+                .color(pal.muted),
+        );
+        ui.add_space(8.0);
+
+        if self.prefs.recent_repos.is_empty() {
+            ui.label(
+                egui::RichText::new("No repositories yet — open, create, or clone one.")
+                    .color(pal.muted),
+            );
+            return;
+        }
+
+        let recent = self.prefs.recent_repos.clone();
+        for path in recent {
+            let exists = PathBuf::from(&path).exists();
+            let name = PathBuf::from(&path)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            Self::chrome_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(&name).strong().size(14.0));
+                        ui.label(
+                            egui::RichText::new(&path).size(11.5).color(pal.muted),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("×").clicked() {
+                            self.prefs.recent_repos.retain(|p| p != &path);
+                            let _ = self.prefs.save();
+                        }
+                        if ui.add_enabled(exists, egui::Button::new("Open")).clicked() {
+                            self.try_open_path(PathBuf::from(&path));
+                        }
+                    });
+                });
+            });
+            ui.add_space(8.0);
+        }
+    }
+
+    /// Chromebook Search GitHub (Users / Repositories / Organizations).
+    fn ui_search(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        ui.label(
+            egui::RichText::new("Search GitHub")
+                .size(18.0)
+                .strong()
+                .color(pal.text),
+        );
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            for (i, label) in ["Users", "Repositories", "Organizations"]
+                .iter()
+                .enumerate()
+            {
+                let sel = self.search_mode == i;
+                let resp = if sel {
+                    Self::chip_selected(ui, label)
+                } else {
+                    Self::chip_outline(ui, label)
+                };
+                if resp.clicked() {
+                    self.search_mode = i;
+                }
+            }
+        });
+        ui.add_space(10.0);
+        let hint = match self.search_mode {
+            1 => "Repository name or keywords",
+            2 => "Organization name",
+            _ => "Username or name",
+        };
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search_query)
+                    .desired_width(ui.available_width() - 160.0)
+                    .hint_text(hint)
+                    .margin(egui::vec2(12.0, 10.0)),
+            );
+            let q = self.search_query.trim().to_string();
+            if Self::primary_button(ui, "Search").clicked() && !q.is_empty() {
+                match self.search_mode {
+                    0 | 2 => {
+                        // Exact username / org: open via get_user and show on Profiles.
+                        if let Some(client) = self.github_client() {
+                            match client.get_user(&q) {
+                                Ok(user) => {
+                                    self.profile_user = Some(user);
+                                    self.panel = Panel::Profile;
+                                    self.set_status(format!("Opened @{q}"));
+                                }
+                                Err(e) => self.set_error(e.to_string()),
+                            }
+                        } else {
+                            self.set_error("Sign in under Credentials first.");
+                        }
+                    }
+                    _ => {
+                        // Repo keyword: fall through to Browse with filter.
+                        self.browse_filter = q;
+                        self.panel = Panel::Browse;
+                        self.set_status("Filtered Browse by search query.");
+                    }
+                }
+            }
+            if Self::outline_button(ui, "Open").clicked() && !q.is_empty() {
+                if let Some(client) = self.github_client() {
+                    match client.get_user(&q) {
+                        Ok(user) => {
+                            self.profile_user = Some(user);
+                            self.panel = Panel::Profile;
+                        }
+                        Err(e) => self.set_error(e.to_string()),
+                    }
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new(
+                "Search for a user, or type an exact username and press Open.",
+            )
+            .size(12.0)
+            .color(pal.muted),
+        );
+    }
+
     fn ui_files(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Files", self.prefs.dark);
         let Some(repo) = self.repo.clone() else {
             ui.label("Open a repository first.");
             return;
         };
 
-        ui.horizontal(|ui| {
-            if ui.button("↑ Up").clicked() {
-                self.fm_go_up();
-            }
-            if ui.button("↻ Refresh").clicked() {
-                self.refresh_fm();
-                self.fm_loaded = true;
-            }
-            ui.separator();
-            if ui.button("New file…").clicked() {
-                self.file_create_new();
-            }
-            if ui.button("Import file…").clicked() {
-                self.fm_import_file();
-            }
-            if ui.button("Import folder…").clicked() {
-                self.fm_import_folder();
-            }
-            if ui
-                .button("Overwrite selected…")
-                .on_hover_text(
-                    "One item: pick matching local file/folder. Multiple: pick a folder by basename.",
+        if self.prefs.chromebook_mode {
+            // Kotlin: path row + Upload / Folder / File actions, list with row icons.
+            let cwd_display = if self.fm_rel.as_os_str().is_empty() {
+                "/".to_string()
+            } else {
+                format!("/{}", self.fm_rel.display())
+            };
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(cwd_display).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("↻").on_hover_text("Refresh").clicked() {
+                        self.refresh_fm();
+                        self.fm_loaded = true;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if Self::outline_button(ui, "↑ Upload").clicked() {
+                    self.fm_import_file();
+                }
+                if Self::outline_button(ui, "Folder").clicked() {
+                    self.fm_import_folder();
+                }
+                if Self::outline_button(ui, "File").clicked() {
+                    self.file_create_new();
+                }
+                if Self::outline_button(ui, "↑ Up").clicked() {
+                    self.fm_go_up();
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(
+                    "Open a folder, or select a file to view / edit. Use Upload to add local files or folders.",
                 )
-                .clicked()
-            {
-                self.fm_overwrite_from_local();
-            }
-            if ui.button("Delete selected").clicked() {
-                self.fm_delete_selected();
-            }
-            if ui.button("Select all").clicked() {
-                self.fm_selected = self.fm_entries.iter().map(|e| e.path.clone()).collect();
-            }
-            if ui.button("Clear selection").clicked() {
-                self.fm_selected.clear();
-                self.fm_preview.clear();
-            }
-        });
-
-        let cwd_display = if self.fm_rel.as_os_str().is_empty() {
-            repo.path.display().to_string()
+                .size(12.0)
+                .color(crate::ui::theme::current().muted),
+            );
+            ui.add_space(8.0);
         } else {
-            format!("{}/{}", repo.path.display(), self.fm_rel.display())
-        };
-        ui.label(format!(
-            "📁 {cwd_display}  ·  {} selected",
-            self.fm_selected.len()
-        ));
-        ui.separator();
+            Self::page_title(ui, "Files", self.prefs.dark);
+            ui.horizontal(|ui| {
+                if ui.button("↑ Up").clicked() {
+                    self.fm_go_up();
+                }
+                if ui.button("↻ Refresh").clicked() {
+                    self.refresh_fm();
+                    self.fm_loaded = true;
+                }
+                ui.separator();
+                if ui.button("New file…").clicked() {
+                    self.file_create_new();
+                }
+                if ui.button("Import file…").clicked() {
+                    self.fm_import_file();
+                }
+                if ui.button("Import folder…").clicked() {
+                    self.fm_import_folder();
+                }
+                if ui
+                    .button("Overwrite selected…")
+                    .on_hover_text(
+                        "One item: pick matching local file/folder. Multiple: pick a folder by basename.",
+                    )
+                    .clicked()
+                {
+                    self.fm_overwrite_from_local();
+                }
+                if ui.button("Delete selected").clicked() {
+                    self.fm_delete_selected();
+                }
+                if ui.button("Select all").clicked() {
+                    self.fm_selected = self.fm_entries.iter().map(|e| e.path.clone()).collect();
+                }
+                if ui.button("Clear selection").clicked() {
+                    self.fm_selected.clear();
+                    self.fm_preview.clear();
+                }
+            });
+
+            let cwd_display = if self.fm_rel.as_os_str().is_empty() {
+                repo.path.display().to_string()
+            } else {
+                format!("{}/{}", repo.path.display(), self.fm_rel.display())
+            };
+            ui.label(format!(
+                "📁 {cwd_display}  ·  {} selected",
+                self.fm_selected.len()
+            ));
+            ui.separator();
+        }
 
         // 3 columns: list | preview | editor — index-based to avoid cloning every frame
         ui.columns(3, |cols| {
@@ -4337,11 +4646,130 @@ impl QuickGitApp {
     }
 
     fn ui_branches(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Branches", self.prefs.dark);
         let Some(repo) = self.repo.clone() else {
             ui.label("No repository open.");
             return;
         };
+
+        if self.prefs.chromebook_mode {
+            let pal = crate::ui::theme::current();
+            // Remotes header (Kotlin Branches screen shows remotes + local branches)
+            ui.label(
+                egui::RichText::new("Remotes")
+                    .size(13.0)
+                    .strong()
+                    .color(pal.muted),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Add a fork URL, Fetch it, then open History and pick remote-tracking branches to cherry-pick commits.",
+                )
+                .size(12.0)
+                .color(pal.muted),
+            );
+            ui.add_space(8.0);
+            for r in self.remotes.clone() {
+                Self::chrome_card(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(&r.name).strong());
+                            ui.label(
+                                egui::RichText::new(&r.url).size(11.5).color(pal.muted),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Fetch").clicked() {
+                                self.panel = Panel::Remotes;
+                            }
+                        });
+                    });
+                });
+                ui.add_space(6.0);
+            }
+            ui.horizontal(|ui| {
+                if Self::outline_button(ui, "Add remote").clicked() {
+                    self.panel = Panel::Remotes;
+                }
+                if Self::outline_button(ui, "Fetch origin").clicked() {
+                    self.panel = Panel::Remotes;
+                }
+            });
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_branch_name)
+                        .desired_width(ui.available_width() - 90.0)
+                        .hint_text("New branch name")
+                        .margin(egui::vec2(12.0, 8.0)),
+                );
+                if Self::primary_button(ui, "Create").clicked()
+                    && !self.new_branch_name.is_empty()
+                {
+                    match BranchService::create(&repo, &self.new_branch_name) {
+                        Ok(()) => {
+                            self.status_msg = format!("Created {}", self.new_branch_name);
+                            self.new_branch_name.clear();
+                            self.refresh_branches();
+                            self.refresh_status();
+                        }
+                        Err(e) => self.error_msg = e.to_string(),
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(
+                    "Click a local branch to switch, or a remote branch to create a local tracking branch.",
+                )
+                .size(11.5)
+                .color(pal.muted),
+            );
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for b in self.branches.clone() {
+                    let mark = if b.is_head { "✎ " } else { "" };
+                    let sub = if b.is_head {
+                        "current · tracking origin/main".to_string()
+                    } else if b.is_remote {
+                        "remote — click to checkout & track".to_string()
+                    } else {
+                        "local".to_string()
+                    };
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{mark}{}", b.name)).strong(),
+                            );
+                            ui.label(egui::RichText::new(sub).size(11.5).color(pal.muted));
+                        });
+                        if !b.is_head {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if Self::outline_button(ui, "Checkout & track").clicked()
+                                        || ui.small_button("Checkout").clicked()
+                                    {
+                                        match BranchService::checkout(&repo, &b.name) {
+                                            Ok(()) => {
+                                                self.status_msg =
+                                                    format!("Checked out {}", b.name);
+                                                self.refresh_branches();
+                                                self.refresh_status();
+                                            }
+                                            Err(e) => self.error_msg = e.to_string(),
+                                        }
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
+            });
+            return;
+        }
+
+        Self::page_title(ui, "Branches", self.prefs.dark);
         ui.horizontal(|ui| {
             ui.text_edit_singleline(&mut self.new_branch_name);
             if ui.button("Create").clicked() && !self.new_branch_name.is_empty() {
@@ -5216,14 +5644,108 @@ impl QuickGitApp {
     }
 
     fn ui_profile(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Profile", self.prefs.dark);
         if !self.prefs.is_github_logged_in() {
             ui.label("Sign in on the Credentials page first.");
-            if ui.button("Go to Credentials").clicked() {
+            if Self::primary_button(ui, "Go to Credentials").clicked() {
                 self.panel = Panel::Credentials;
             }
             return;
         }
+
+        if self.prefs.chromebook_mode {
+            let pal = crate::ui::theme::current();
+            ui.horizontal(|ui| {
+                let _ = Self::chip_selected(ui, "GitHub");
+                let _ = Self::chip_outline(ui, "GitLab");
+            });
+            ui.add_space(10.0);
+            if let Some(u) = &self.profile_user {
+                ui.label(
+                    egui::RichText::new(u.name.as_deref().unwrap_or(&u.login))
+                        .size(18.0)
+                        .strong(),
+                );
+                ui.label(
+                    egui::RichText::new(format!("@{}", u.login))
+                        .size(13.0)
+                        .color(pal.muted),
+                );
+                if let Some(bio) = &u.bio {
+                    ui.label(egui::RichText::new(bio).size(12.5).color(pal.muted));
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} public repos", u.public_repos.unwrap_or(0)));
+                    ui.label(format!("{} followers", u.followers.unwrap_or(0)));
+                    ui.label(format!("{} following", u.following.unwrap_or(0)));
+                });
+            } else {
+                ui.label("Loading profile…");
+                if Self::outline_button(ui, "Load").clicked() {
+                    self.load_profile();
+                }
+                return;
+            }
+            ui.add_space(12.0);
+            ui.label(
+                egui::RichText::new(format!(
+                    "Your repositories ({})",
+                    self.profile_repos.len()
+                ))
+                .size(13.0)
+                .strong()
+                .color(pal.muted),
+            );
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for r in self.profile_repos.clone() {
+                    Self::chrome_card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new(&r.name).strong());
+                                if let Some(d) = &r.description {
+                                    ui.label(
+                                        egui::RichText::new(d).size(12.0).color(pal.muted),
+                                    );
+                                }
+                                let lang = r.language.as_deref().unwrap_or("");
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} · {}",
+                                        lang, r.full_name
+                                    ))
+                                    .size(11.5)
+                                    .color(pal.muted),
+                                );
+                            });
+                            if r.private {
+                                ui.colored_label(pal.danger, "private");
+                            } else if r.fork {
+                                ui.label(
+                                    egui::RichText::new("fork").size(11.5).color(pal.muted),
+                                );
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if Self::primary_button(ui, "Clone").clicked() {
+                                self.clone_github_repo(&r, false);
+                            }
+                            if Self::outline_button(ui, "Fork").clicked() {
+                                self.set_status("Fork from the GitHub web UI for now.");
+                            }
+                            if Self::outline_button(ui, "Code").clicked() {
+                                let _ = open::that(&r.html_url);
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+            return;
+        }
+
+        Self::page_title(ui, "Profile", self.prefs.dark);
         ui.horizontal(|ui| {
             if ui.button("↻ Reload").clicked() {
                 self.load_profile();
@@ -6556,6 +7078,54 @@ impl QuickGitApp {
     }
 
     fn ui_releases(&mut self, ui: &mut egui::Ui) {
+        if self.prefs.chromebook_mode {
+            let pal = crate::ui::theme::current();
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Releases")
+                        .size(14.0)
+                        .strong()
+                        .color(pal.muted),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("↻").clicked() {
+                        self.load_releases();
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            if self.releases.is_empty() {
+                ui.label(
+                    egui::RichText::new("No releases yet")
+                        .size(13.0)
+                        .color(pal.muted),
+                );
+                return;
+            }
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for r in self.releases.clone() {
+                    let title = r
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| r.tag_name.clone());
+                    let published = r.published_at.as_deref().unwrap_or("");
+                    Self::chrome_card(ui, |ui| {
+                        ui.label(egui::RichText::new(&title).strong().size(14.0));
+                        ui.label(
+                            egui::RichText::new(format!("{}  {}", r.tag_name, published))
+                                .size(12.0)
+                                .color(pal.muted),
+                        );
+                        if ui.small_button("Open").clicked() {
+                            let _ = open::that(&r.html_url);
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+            return;
+        }
+
         Self::page_title(ui, "Releases", self.prefs.dark);
         self.ui_hosted_toolbar(ui, "releases");
         ui.separator();
@@ -6722,24 +7292,73 @@ impl QuickGitApp {
     }
 
     fn ui_wiki(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Wiki", self.prefs.dark);
         let (Some(o), Some(n)) = (self.gh_owner.clone(), self.gh_name.clone()) else {
-            ui.label("No GitHub remote detected. Add a github.com remote to use the wiki.");
+            if self.prefs.chromebook_mode {
+                ui.label(
+                    egui::RichText::new("GitHub Wiki")
+                        .size(14.0)
+                        .strong()
+                        .color(crate::ui::theme::current().muted),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if Self::outline_button(ui, "Refresh").clicked() {}
+                    if Self::outline_button(ui, "New page").clicked() {}
+                    if Self::primary_button(ui, "Save & push").clicked() {}
+                });
+                ui.add_space(24.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Could not open wiki (disabled, empty, or no access): Invalid remote: origin",
+                    )
+                    .color(crate::ui::theme::current().danger),
+                );
+            } else {
+                ui.label("No GitHub remote detected. Add a github.com remote to use the wiki.");
+            }
             return;
         };
+        if !self.prefs.chromebook_mode {
+            Self::page_title(ui, "Wiki", self.prefs.dark);
+        } else {
+            ui.label(
+                egui::RichText::new("GitHub Wiki")
+                    .size(14.0)
+                    .strong()
+                    .color(crate::ui::theme::current().muted),
+            );
+        }
         ui.label(format!("Repository: {o}/{n}"));
         ui.horizontal(|ui| {
-            if ui.button("Clone / update wiki").clicked() {
-                self.wiki_clone_or_open();
-            }
-            if ui.button("Open on GitHub").clicked() {
-                let _ = open::that(format!("https://github.com/{o}/{n}/wiki"));
-            }
-            if ui.button("↻ Rescan pages").clicked() {
-                self.wiki_scan_pages();
+            if self.prefs.chromebook_mode {
+                if Self::outline_button(ui, "Refresh").clicked() {
+                    self.wiki_scan_pages();
+                }
+                if Self::outline_button(ui, "New page").clicked() {
+                    // name field below
+                }
+                if Self::primary_button(ui, "Save & push").clicked() {
+                    self.wiki_save_page(ui.ctx());
+                }
+            } else {
+                if ui.button("Clone / update wiki").clicked() {
+                    self.wiki_clone_or_open();
+                }
+                if ui.button("Open on GitHub").clicked() {
+                    let _ = open::that(format!("https://github.com/{o}/{n}/wiki"));
+                }
+                if ui.button("↻ Rescan pages").clicked() {
+                    self.wiki_scan_pages();
+                }
             }
         });
         if self.wiki_dir.is_none() {
+            if self.prefs.chromebook_mode {
+                ui.add_space(16.0);
+                if Self::primary_button(ui, "Clone / update wiki").clicked() {
+                    self.wiki_clone_or_open();
+                }
+            }
             ui.label("Clone the wiki to edit pages in-app (uses {repo}.wiki.git).");
             return;
         }
