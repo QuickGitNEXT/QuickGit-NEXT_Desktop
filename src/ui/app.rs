@@ -3005,9 +3005,7 @@ impl QuickGitApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&name).strong().size(14.0));
-                        ui.label(
-                            egui::RichText::new(&path).size(11.5).color(pal.muted),
-                        );
+                        ui.label(egui::RichText::new(&path).size(11.5).color(pal.muted));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("×").clicked() {
@@ -3103,11 +3101,9 @@ impl QuickGitApp {
         });
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(
-                "Search for a user, or type an exact username and press Open.",
-            )
-            .size(12.0)
-            .color(pal.muted),
+            egui::RichText::new("Search for a user, or type an exact username and press Open.")
+                .size(12.0)
+                .color(pal.muted),
         );
     }
 
@@ -3919,10 +3915,8 @@ impl QuickGitApp {
 
         if !gh_ok {
             ui.label(
-                egui::RichText::new(
-                    "Add a GitHub token under Credentials to browse repositories.",
-                )
-                .color(pal.muted),
+                egui::RichText::new("Add a GitHub token under Credentials to browse repositories.")
+                    .color(pal.muted),
             );
             if Self::primary_button(ui, "Open Credentials").clicked() {
                 self.panel = Panel::Credentials;
@@ -3935,8 +3929,8 @@ impl QuickGitApp {
             self.load_orgs();
         }
         ui.horizontal(|ui| {
-            let personal = self.browse_selected_org.is_none()
-                && self.browse_source == BrowseSource::Personal;
+            let personal =
+                self.browse_selected_org.is_none() && self.browse_source == BrowseSource::Personal;
             if (personal && Self::chip_selected(ui, "Personal").clicked())
                 || (!personal && Self::chip_outline(ui, "Personal").clicked())
             {
@@ -3973,11 +3967,7 @@ impl QuickGitApp {
         if self.browse_loading {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(
-                    egui::RichText::new("Loading…")
-                        .color(pal.muted)
-                        .size(13.0),
-                );
+                ui.label(egui::RichText::new("Loading…").color(pal.muted).size(13.0));
             });
             return;
         }
@@ -4014,9 +4004,7 @@ impl QuickGitApp {
                             }
                         });
                         if let Some(desc) = &r.description {
-                            ui.label(
-                                egui::RichText::new(desc).size(12.5).color(pal.muted),
-                            );
+                            ui.label(egui::RichText::new(desc).size(12.5).color(pal.muted));
                         }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
@@ -4673,9 +4661,7 @@ impl QuickGitApp {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(&r.name).strong());
-                            ui.label(
-                                egui::RichText::new(&r.url).size(11.5).color(pal.muted),
-                            );
+                            ui.label(egui::RichText::new(&r.url).size(11.5).color(pal.muted));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("Fetch").clicked() {
@@ -4702,8 +4688,7 @@ impl QuickGitApp {
                         .hint_text("New branch name")
                         .margin(egui::vec2(12.0, 8.0)),
                 );
-                if Self::primary_button(ui, "Create").clicked()
-                    && !self.new_branch_name.is_empty()
+                if Self::primary_button(ui, "Create").clicked() && !self.new_branch_name.is_empty()
                 {
                     match BranchService::create(&repo, &self.new_branch_name) {
                         Ok(()) => {
@@ -4737,9 +4722,7 @@ impl QuickGitApp {
                     };
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{mark}{}", b.name)).strong(),
-                            );
+                            ui.label(egui::RichText::new(format!("{mark}{}", b.name)).strong());
                             ui.label(egui::RichText::new(sub).size(11.5).color(pal.muted));
                         });
                         if !b.is_head {
@@ -4751,8 +4734,7 @@ impl QuickGitApp {
                                     {
                                         match BranchService::checkout(&repo, &b.name) {
                                             Ok(()) => {
-                                                self.status_msg =
-                                                    format!("Checked out {}", b.name);
+                                                self.status_msg = format!("Checked out {}", b.name);
                                                 self.refresh_branches();
                                                 self.refresh_status();
                                             }
@@ -5688,13 +5670,10 @@ impl QuickGitApp {
             }
             ui.add_space(12.0);
             ui.label(
-                egui::RichText::new(format!(
-                    "Your repositories ({})",
-                    self.profile_repos.len()
-                ))
-                .size(13.0)
-                .strong()
-                .color(pal.muted),
+                egui::RichText::new(format!("Your repositories ({})", self.profile_repos.len()))
+                    .size(13.0)
+                    .strong()
+                    .color(pal.muted),
             );
             ui.add_space(8.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -5704,26 +5683,19 @@ impl QuickGitApp {
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new(&r.name).strong());
                                 if let Some(d) = &r.description {
-                                    ui.label(
-                                        egui::RichText::new(d).size(12.0).color(pal.muted),
-                                    );
+                                    ui.label(egui::RichText::new(d).size(12.0).color(pal.muted));
                                 }
                                 let lang = r.language.as_deref().unwrap_or("");
                                 ui.label(
-                                    egui::RichText::new(format!(
-                                        "{} · {}",
-                                        lang, r.full_name
-                                    ))
-                                    .size(11.5)
-                                    .color(pal.muted),
+                                    egui::RichText::new(format!("{} · {}", lang, r.full_name))
+                                        .size(11.5)
+                                        .color(pal.muted),
                                 );
                             });
                             if r.private {
                                 ui.colored_label(pal.danger, "private");
                             } else if r.fork {
-                                ui.label(
-                                    egui::RichText::new("fork").size(11.5).color(pal.muted),
-                                );
+                                ui.label(egui::RichText::new("fork").size(11.5).color(pal.muted));
                             }
                         });
                         ui.add_space(6.0);
@@ -7104,10 +7076,7 @@ impl QuickGitApp {
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for r in self.releases.clone() {
-                    let title = r
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| r.tag_name.clone());
+                    let title = r.name.clone().unwrap_or_else(|| r.tag_name.clone());
                     let published = r.published_at.as_deref().unwrap_or("");
                     Self::chrome_card(ui, |ui| {
                         ui.label(egui::RichText::new(&title).strong().size(14.0));
