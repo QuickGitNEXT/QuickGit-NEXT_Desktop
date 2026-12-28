@@ -188,6 +188,8 @@ struct QuickGitApp {
     show_new_repo: bool,
     /// Chromebook: centered Add remote dialog from Branches.
     show_add_remote: bool,
+    /// Chromebook: centered Run workflow dialog on Actions.
+    show_run_workflow: bool,
     new_repo_name: String,
     new_repo_branch: String,
     new_repo_on_github: bool,
@@ -334,6 +336,7 @@ impl Default for QuickGitApp {
             new_branch_name: String::new(),
             show_new_repo: false,
             show_add_remote: false,
+            show_run_workflow: false,
             new_repo_name: String::new(),
             new_repo_branch: "main".into(),
             new_repo_on_github: false,
@@ -6812,6 +6815,17 @@ impl QuickGitApp {
     fn ui_actions_chromebook(&mut self, ui: &mut egui::Ui) {
         let pal = crate::ui::theme::current();
 
+        // Detail view when a run is open (Kotlin: jobs + steps).
+        if self.watched_run.is_some() {
+            self.ui_actions_run_detail_chromebook(ui);
+            return;
+        }
+
+        // Run workflow centered dialog.
+        if self.show_run_workflow {
+            self.ui_run_workflow_dialog(ui);
+        }
+
         // Row 1: Workflow filter chips (All workflows + named workflows)
         ui.horizontal_wrapped(|ui| {
             let all_sel = self.workflow_selected.is_none();
@@ -6851,20 +6865,12 @@ impl QuickGitApp {
                 ("in_progress", "In progress"),
                 ("queued", "Queued"),
             ] {
-                // Reuse hosted_state loosely for run status filter on Actions.
-                let sel = if id == "all" {
-                    self.hosted_state == "open" || self.hosted_state == "all"
-                } else {
-                    self.hosted_state == id
-                };
-                // Keep simple: store status filter in hosted_state when on Actions.
                 let resp = if self.hosted_state == id
                     || (id == "all"
                         && !matches!(
                             self.hosted_state.as_str(),
                             "completed" | "in_progress" | "queued"
                         )) {
-                    let _ = sel;
                     Self::chip_selected(ui, label)
                 } else {
                     Self::chip_outline(ui, label)
@@ -6884,13 +6890,13 @@ impl QuickGitApp {
                         }
                     }
                     self.load_workflow_inputs_for_selected();
+                    self.show_run_workflow = true;
                 }
             });
         });
 
         ui.add_space(8.0);
 
-        // Workflow runs card list with 4px status color bar
         if self.actions.is_empty() {
             ui.label(
                 egui::RichText::new("No workflow runs")
@@ -6901,28 +6907,42 @@ impl QuickGitApp {
         }
 
         let status_filter = self.hosted_state.clone();
+        let wf_filter = self.workflow_selected;
         let runs_snapshot: Vec<_> = self
             .actions
             .iter()
             .filter(|run| {
                 let st = run.status.as_deref().unwrap_or("");
-                match status_filter.as_str() {
+                let status_ok = match status_filter.as_str() {
                     "completed" => st == "completed",
                     "in_progress" => st == "in_progress",
                     "queued" => st == "queued",
                     _ => true,
-                }
+                };
+                // Optional workflow filter by name match when a workflow chip is selected.
+                let wf_ok = if let Some(wid) = wf_filter {
+                    self.workflows
+                        .iter()
+                        .find(|w| w.id == wid)
+                        .map(|w| run.name.as_deref().map(|n| n == w.name).unwrap_or(false))
+                        .unwrap_or(true)
+                } else {
+                    true
+                };
+                status_ok && wf_ok
             })
             .cloned()
             .collect();
 
+        let mut open_idx: Option<usize> = None;
         egui::ScrollArea::vertical()
             .id_salt("actions_cb_runs_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for run in runs_snapshot {
+                for (i, run) in runs_snapshot.iter().enumerate() {
                     let status_str = run.status.as_deref().unwrap_or("");
-                    let status_color = match (status_str, run.conclusion.as_deref()) {
+                    let conclusion = run.conclusion.as_deref();
+                    let status_color = match (status_str, conclusion) {
                         (_, Some("success")) => egui::Color32::from_rgb(0x2E, 0xA0, 0x43),
                         (_, Some("failure")) | (_, Some("timed_out")) => {
                             egui::Color32::from_rgb(0xDA, 0x36, 0x33)
@@ -6933,13 +6953,18 @@ impl QuickGitApp {
                         }
                         _ => pal.muted,
                     };
-                    egui::Frame::group(ui.style())
+                    let success_c = egui::Color32::from_rgb(0x2E, 0xA0, 0x43);
+                    let fail_c = egui::Color32::from_rgb(0xDA, 0x36, 0x33);
+                    let progress_c = egui::Color32::from_rgb(0xD2, 0x99, 0x22);
+
+                    egui::Frame::none()
+                        .fill(pal.card)
                         .inner_margin(egui::Margin::same(10.0))
-                        .rounding(egui::Rounding::same(8.0))
+                        .rounding(egui::Rounding::same(10.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (bar_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(4.0, 44.0),
+                                    egui::vec2(4.0, 48.0),
                                     egui::Sense::hover(),
                                 );
                                 ui.painter().rect_filled(
@@ -6949,33 +6974,471 @@ impl QuickGitApp {
                                 );
                                 ui.add_space(10.0);
                                 ui.vertical(|ui| {
-                                    let title = match run.name.as_deref() {
-                                        Some(n) if !n.is_empty() => n.to_string(),
-                                        _ => format!("Run #{}", run.id),
-                                    };
-                                    ui.label(egui::RichText::new(title).strong().size(13.5));
-                                    let status_label = if status_str.is_empty() {
-                                        "—"
-                                    } else {
-                                        status_str
-                                    };
-                                    let branch_label = run.head_branch.as_deref().unwrap_or("—");
-                                    let sub = format!(
-                                        "{} · {} · {}",
-                                        status_label,
-                                        run.conclusion.as_deref().unwrap_or("—"),
-                                        branch_label
+                                    let title = run
+                                        .display_title
+                                        .as_deref()
+                                        .filter(|s| !s.is_empty())
+                                        .or(run.name.as_deref())
+                                        .unwrap_or("Workflow run");
+                                    ui.label(
+                                        egui::RichText::new(title)
+                                            .strong()
+                                            .size(13.5)
+                                            .color(pal.text),
                                     );
-                                    ui.label(egui::RichText::new(sub).size(12.0).color(pal.muted));
+                                    ui.horizontal_wrapped(|ui| {
+                                        // status
+                                        let (st_label, st_color) = match status_str {
+                                            "in_progress" => ("in_progress", progress_c),
+                                            "queued" => ("queued", progress_c),
+                                            "completed" => ("completed", success_c),
+                                            other if !other.is_empty() => (other, pal.muted),
+                                            _ => ("—", pal.muted),
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(st_label)
+                                                .size(11.5)
+                                                .color(st_color),
+                                        );
+                                        if let Some(c) = conclusion {
+                                            let c_color = match c {
+                                                "success" => success_c,
+                                                "failure" | "timed_out" => fail_c,
+                                                "cancelled" => pal.muted,
+                                                _ => progress_c,
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(format!(" · {c}"))
+                                                    .size(11.5)
+                                                    .color(c_color),
+                                            );
+                                        }
+                                        let branch = run.head_branch.as_deref().unwrap_or("—");
+                                        ui.label(
+                                            egui::RichText::new(format!(" · {branch}"))
+                                                .size(11.5)
+                                                .color(pal.muted),
+                                        );
+                                        if let Some(ev) = run.event.as_deref() {
+                                            ui.label(
+                                                egui::RichText::new(format!(" · {ev}"))
+                                                    .size(11.5)
+                                                    .color(pal.muted),
+                                            );
+                                        }
+                                    });
                                 });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if Self::outline_button(ui, "Open").clicked() {
+                                            open_idx = Some(i);
+                                        }
+                                    },
+                                );
                             });
                         });
                     ui.add_space(6.0);
                 }
             });
+
+        if let Some(i) = open_idx {
+            if let Some(run) = runs_snapshot.get(i).cloned() {
+                self.watched_run_id = Some(run.id);
+                self.watched_run = Some(run);
+                self.watched_jobs.clear();
+                self.watch_last_poll = None;
+                self.app_log_push(format!(
+                    "Watching workflow run {}",
+                    self.watched_run_id.unwrap_or(0)
+                ));
+            }
+        }
+    }
+
+    /// Kotlin-style workflow run detail: jobs + steps, Open live run / Re-run.
+    fn ui_actions_run_detail_chromebook(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let success_c = egui::Color32::from_rgb(0x2E, 0xA0, 0x43);
+        let fail_c = egui::Color32::from_rgb(0xDA, 0x36, 0x33);
+        let progress_c = egui::Color32::from_rgb(0xD2, 0x99, 0x22);
+
+        let Some(run) = self.watched_run.clone() else {
+            return;
+        };
+        let title = run
+            .name
+            .as_deref()
+            .or(run.display_title.as_deref())
+            .unwrap_or("Workflow run");
+        let html_url = run.html_url.clone();
+        let run_id = run.id;
+        let status = run.status.clone().unwrap_or_else(|| "unknown".into());
+        let conclusion = run.conclusion.clone();
+        let branch = run.head_branch.clone().unwrap_or_else(|| "—".into());
+        let event = run.event.clone().unwrap_or_else(|| "—".into());
+        let finished = status == "completed";
+
+        ui.horizontal(|ui| {
+            if ui
+                .add(
+                    egui::Button::new(egui::RichText::new("←").size(16.0))
+                        .fill(egui::Color32::TRANSPARENT),
+                )
+                .clicked()
+            {
+                self.watched_run_id = None;
+                self.watched_run = None;
+                self.watched_jobs.clear();
+                return;
+            }
+            ui.label(
+                egui::RichText::new(title)
+                    .size(16.0)
+                    .strong()
+                    .color(pal.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Self::outline_button(ui, "Re-run").clicked() {
+                    if let (Some(o), Some(n), Some(client)) = (
+                        self.gh_owner.clone(),
+                        self.gh_name.clone(),
+                        self.github_client(),
+                    ) {
+                        match client.rerun_workflow_run(&o, &n, run_id) {
+                            Ok(()) => {
+                                self.status_msg = "Re-run requested.".into();
+                                self.watch_last_poll = None;
+                            }
+                            Err(e) => self.error_msg = e.to_string(),
+                        }
+                    }
+                }
+                if Self::outline_button(ui, "Open live run").clicked() {
+                    let _ = open::that(&html_url);
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            let st_color = match status.as_str() {
+                "in_progress" | "queued" => progress_c,
+                "completed" => success_c,
+                _ => pal.muted,
+            };
+            ui.label(egui::RichText::new(&status).size(12.0).color(st_color));
+            if let Some(c) = &conclusion {
+                let c_color = match c.as_str() {
+                    "success" => success_c,
+                    "failure" | "timed_out" => fail_c,
+                    _ => pal.muted,
+                };
+                ui.label(
+                    egui::RichText::new(format!(" · {c}"))
+                        .size(12.0)
+                        .color(c_color),
+                );
+            }
+            ui.label(
+                egui::RichText::new(format!(" · {event} · {branch}"))
+                    .size(12.0)
+                    .color(pal.muted),
+            );
+        });
+        ui.add_space(10.0);
+
+        if self.watched_jobs.is_empty() {
+            ui.label(
+                egui::RichText::new(if finished {
+                    "Loading jobs…"
+                } else {
+                    "Waiting for jobs…"
+                })
+                .color(pal.muted),
+            );
+            return;
+        }
+
+        egui::ScrollArea::vertical()
+            .id_salt("actions_cb_detail_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for job in self.watched_jobs.clone() {
+                    let j_status = job.status.as_deref().unwrap_or("");
+                    let j_conc = job.conclusion.as_deref();
+                    let j_color = match (j_status, j_conc) {
+                        (_, Some("success")) => success_c,
+                        (_, Some("failure")) | (_, Some("timed_out")) => fail_c,
+                        ("in_progress", _) | ("queued", _) => progress_c,
+                        _ => pal.muted,
+                    };
+                    egui::Frame::none()
+                        .fill(pal.card)
+                        .inner_margin(egui::Margin::same(12.0))
+                        .rounding(egui::Rounding::same(10.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                // status dot
+                                let (dot, _) = ui.allocate_exact_size(
+                                    egui::vec2(10.0, 10.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(dot.center(), 5.0, j_color);
+                                ui.label(
+                                    egui::RichText::new(&job.name)
+                                        .strong()
+                                        .size(13.5)
+                                        .color(pal.text),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .small_button("↓")
+                                            .on_hover_text("Download log")
+                                            .clicked()
+                                        {
+                                            // Best-effort: open job page on GitHub.
+                                            if let Some(url) = &job.html_url {
+                                                let _ = open::that(url);
+                                            }
+                                        }
+                                        if ui
+                                            .small_button("📋")
+                                            .on_hover_text("Copy job URL")
+                                            .clicked()
+                                        {
+                                            if let Some(url) = &job.html_url {
+                                                ui.ctx().copy_text(url.clone());
+                                            }
+                                        }
+                                        if Self::outline_button(ui, "View log").clicked() {
+                                            if let Some(url) = &job.html_url {
+                                                let _ = open::that(url);
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {}",
+                                    j_status,
+                                    j_conc.unwrap_or("—")
+                                ))
+                                .size(11.5)
+                                .color(j_color),
+                            );
+                            if let Some(steps) = &job.steps {
+                                if !steps.is_empty() {
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new("Steps")
+                                            .size(12.0)
+                                            .strong()
+                                            .color(pal.muted),
+                                    );
+                                    for step in steps {
+                                        let s_status = step.status.as_deref().unwrap_or("");
+                                        let s_conc = step.conclusion.as_deref();
+                                        let s_color = match (s_status, s_conc) {
+                                            (_, Some("success")) => success_c,
+                                            (_, Some("failure")) | (_, Some("timed_out")) => fail_c,
+                                            ("in_progress", _) | ("queued", _) => progress_c,
+                                            _ => pal.muted,
+                                        };
+                                        let num = step.number.unwrap_or(0);
+                                        ui.horizontal(|ui| {
+                                            ui.painter().circle_filled(
+                                                ui.cursor().left_top() + egui::vec2(6.0, 8.0),
+                                                4.0,
+                                                s_color,
+                                            );
+                                            ui.add_space(14.0);
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "{num}. {}",
+                                                    step.name
+                                                ))
+                                                .size(12.5)
+                                                .color(pal.text),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(format!(
+                                                            "{} · {}",
+                                                            s_status,
+                                                            s_conc.unwrap_or("—")
+                                                        ))
+                                                        .size(11.0)
+                                                        .color(s_color),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    }
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+            });
+    }
+
+    /// Centered Run workflow dialog matching Kotlin.
+    fn ui_run_workflow_dialog(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let mut close = false;
+        let mut do_run = false;
+        let screen = ui.ctx().screen_rect();
+
+        let wf_name = self
+            .workflows
+            .iter()
+            .find(|w| Some(w.id) == self.workflow_selected)
+            .map(|w| w.name.clone())
+            .unwrap_or_else(|| "workflow".into());
+
+        egui::Area::new(egui::Id::new("run_wf_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                ui.painter()
+                    .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(140));
+                if ui.allocate_rect(screen, egui::Sense::click()).clicked() {
+                    close = true;
+                }
+            });
+
+        egui::Area::new(egui::Id::new("run_wf_modal"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::none()
+                    .fill(pal.panel)
+                    .rounding(egui::Rounding::same(16.0_f32))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        pal.border.gamma_multiply(0.45_f32),
+                    ))
+                    .inner_margin(egui::Margin::symmetric(20.0_f32, 16.0_f32))
+                    .show(ui, |ui| {
+                        ui.set_width(480.0);
+                        ui.label(
+                            egui::RichText::new(format!("Run \"{wf_name}\""))
+                                .size(18.0)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "Triggers workflow_dispatch. Set the ref and any inputs defined in the workflow YAML.",
+                            )
+                            .size(12.5)
+                            .color(pal.muted),
+                        );
+                        ui.add_space(12.0);
+                        ui.label(
+                            egui::RichText::new("Ref (branch / tag / SHA)")
+                                .size(12.0)
+                                .color(pal.muted),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.workflow_ref)
+                                .desired_width(ui.available_width())
+                                .hint_text("main")
+                                .margin(egui::vec2(12.0, 8.0)),
+                        );
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new("Inputs")
+                                .size(13.0)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.add_space(4.0);
+                        for (k, v) in self.workflow_inputs.iter_mut() {
+                            ui.label(
+                                egui::RichText::new(k.as_str())
+                                    .size(12.0)
+                                    .color(pal.muted),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(v)
+                                    .desired_width(ui.available_width())
+                                    .margin(egui::vec2(12.0, 8.0)),
+                            );
+                            ui.add_space(6.0);
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if Self::primary_button(ui, "Run workflow").clicked() {
+                                        do_run = true;
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("Cancel").color(pal.accent),
+                                            )
+                                            .fill(egui::Color32::TRANSPARENT),
+                                        )
+                                        .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+        if do_run {
+            if let (Some(o), Some(n), Some(client), Some(wid)) = (
+                self.gh_owner.clone(),
+                self.gh_name.clone(),
+                self.github_client(),
+                self.workflow_selected,
+            ) {
+                let r#ref = if self.workflow_ref.trim().is_empty() {
+                    "main".to_string()
+                } else {
+                    self.workflow_ref.trim().to_string()
+                };
+                let inputs = self.workflow_inputs.clone();
+                match client.dispatch_workflow(&o, &n, wid, &r#ref, &inputs) {
+                    Ok(()) => {
+                        self.status_msg = "Workflow dispatched. Watching newest runs…".into();
+                        self.show_run_workflow = false;
+                        self.load_actions();
+                    }
+                    Err(e) => {
+                        self.error_msg = format!(
+                            "Dispatch failed (need workflow_dispatch + actions:write): {e}"
+                        );
+                    }
+                }
+            } else {
+                self.error_msg = "Select a workflow and ensure GitHub remote/token are set.".into();
+            }
+        }
+        if close {
+            self.show_run_workflow = false;
+        }
     }
 
     fn ui_actions(&mut self, ui: &mut egui::Ui) {
+        if self.prefs.chromebook_mode {
+            self.ui_actions_chromebook(ui);
+            return;
+        }
         Self::page_title(ui, "Actions", self.prefs.dark);
         self.ui_hosted_toolbar(ui, "actions");
         ui.separator();
