@@ -2229,10 +2229,12 @@ impl QuickGitApp {
                 ("Remotes", I::Remotes, Panel::Remotes),
             ]
         } else {
+            // Match Kotlin App menu order from Chromebook shell screenshots.
             &[
                 ("Repos", I::Files, Panel::Home),
                 ("Clone", I::Plus, Panel::Clone),
                 ("Browse", I::Remotes, Panel::Browse),
+                ("Search", I::History, Panel::Profile),
                 ("Profiles", I::Home, Panel::Profile),
                 ("Settings", I::Settings, Panel::Settings),
                 ("Credentials", I::Status, Panel::Credentials),
@@ -3051,6 +3053,53 @@ impl QuickGitApp {
                 ui.separator();
                 ui.add_space(12.0);
 
+                // Signing (layout parity with Kotlin; storage wired when prefs support GPG)
+                ui.label(
+                    egui::RichText::new("Signing")
+                        .size(15.0)
+                        .strong()
+                        .color(pal.text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "GPG commit signing uses the secret key and passphrase stored here. The author email should match a UID on the key.",
+                    )
+                    .size(12.0)
+                    .color(pal.muted),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    // Display parity; GPG key storage is not persisted in Rust prefs yet.
+                    let mut sign = false;
+                    let _ = ui.checkbox(&mut sign, "Sign commits with GPG");
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new("GPG secret key (ASCII-armored)")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                // Placeholder field area matching Kotlin height
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 100.0),
+                    egui::Sense::hover(),
+                );
+                ui.painter().rect_stroke(
+                    rect,
+                    egui::Rounding::same(8.0),
+                    egui::Stroke::new(1.0_f32, pal.border),
+                );
+                ui.add_space(8.0);
+                if Self::primary_button(ui, "Save GPG signing").clicked() {
+                    self.set_status(
+                        "GPG signing UI is shown for parity; full key storage lands with prefs support.",
+                    );
+                }
+
+                ui.add_space(18.0);
+                ui.separator();
+                ui.add_space(12.0);
+
                 // Connected accounts
                 ui.label(
                     egui::RichText::new("Connected accounts")
@@ -3345,6 +3394,11 @@ impl QuickGitApp {
     }
 
     fn ui_browse(&mut self, ui: &mut egui::Ui) {
+        if self.prefs.chromebook_mode {
+            self.ui_browse_chromebook(ui);
+            return;
+        }
+
         Self::page_title(ui, "Browse GitHub", self.prefs.dark);
         if !self.prefs.is_github_logged_in() {
             ui.label("You are not logged in.");
@@ -3527,6 +3581,147 @@ impl QuickGitApp {
             }
             Err(e) => self.error_msg = e.to_string(),
         }
+    }
+
+    /// Chromebook Browse layout matching Kotlin: provider tabs, org chips, filter.
+    fn ui_browse_chromebook(&mut self, ui: &mut egui::Ui) {
+        let pal = crate::ui::theme::current();
+        let gh_ok = self.prefs.is_github_logged_in();
+
+        ui.label(
+            egui::RichText::new("Browse repositories")
+                .size(18.0)
+                .strong()
+                .color(pal.text),
+        );
+        ui.add_space(10.0);
+
+        // Provider tabs (GitHub active; GitLab/Gerrit shown as off until supported)
+        ui.horizontal(|ui| {
+            let _ = Self::chip_selected(ui, "GitHub");
+            let _ = Self::chip_outline(ui, "GitLab · off");
+            let _ = Self::chip_outline(ui, "Gerrit · off");
+        });
+        // Underline accent under GitHub
+        ui.add_space(2.0);
+        let (bar, _) = ui.allocate_exact_size(egui::vec2(72.0, 2.0), egui::Sense::hover());
+        ui.painter().rect_filled(bar, 0.0, pal.accent);
+        ui.add_space(10.0);
+
+        if !gh_ok {
+            ui.label(
+                egui::RichText::new(
+                    "Add a GitHub token under Credentials to browse repositories.",
+                )
+                .color(pal.muted),
+            );
+            if Self::primary_button(ui, "Open Credentials").clicked() {
+                self.panel = Panel::Credentials;
+            }
+            return;
+        }
+
+        // Org chips row
+        if self.browse_orgs.is_empty() && !self.browse_loading {
+            self.load_orgs();
+        }
+        ui.horizontal(|ui| {
+            let personal = self.browse_selected_org.is_none()
+                && self.browse_source == BrowseSource::Personal;
+            if (personal && Self::chip_selected(ui, "Personal").clicked())
+                || (!personal && Self::chip_outline(ui, "Personal").clicked())
+            {
+                self.browse_source = BrowseSource::Personal;
+                self.browse_selected_org = None;
+                self.browse_page = 1;
+                self.load_browse_repos();
+            }
+            for org in self.browse_orgs.clone() {
+                let sel = self.browse_selected_org.as_deref() == Some(&org.login);
+                let resp = if sel {
+                    Self::chip_selected(ui, &org.login)
+                } else {
+                    Self::chip_outline(ui, &org.login)
+                };
+                if resp.clicked() {
+                    self.browse_source = BrowseSource::Org;
+                    self.browse_selected_org = Some(org.login);
+                    self.browse_page = 1;
+                    self.load_browse_repos();
+                }
+            }
+        });
+        ui.add_space(10.0);
+
+        ui.add(
+            egui::TextEdit::singleline(&mut self.browse_filter)
+                .desired_width(f32::INFINITY)
+                .hint_text("Filter repositories")
+                .margin(egui::vec2(12.0, 10.0)),
+        );
+        ui.add_space(8.0);
+
+        if self.browse_loading {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    egui::RichText::new("Loading…")
+                        .color(pal.muted)
+                        .size(13.0),
+                );
+            });
+            return;
+        }
+
+        if self.browse_repos.is_empty() {
+            self.load_browse_repos();
+        }
+
+        let filter = self.browse_filter.to_lowercase();
+        let repos: Vec<_> = self
+            .browse_repos
+            .iter()
+            .filter(|r| {
+                filter.is_empty()
+                    || r.full_name.to_lowercase().contains(&filter)
+                    || r.description
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&filter)
+            })
+            .cloned()
+            .collect();
+
+        egui::ScrollArea::vertical()
+            .id_salt("browse_cb_scroll")
+            .show(ui, |ui| {
+                for r in repos {
+                    Self::chrome_card(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.strong(&r.full_name);
+                            if r.private {
+                                ui.colored_label(pal.danger, "private");
+                            }
+                        });
+                        if let Some(desc) = &r.description {
+                            ui.label(
+                                egui::RichText::new(desc).size(12.5).color(pal.muted),
+                            );
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if Self::primary_button(ui, "Clone").clicked() {
+                                self.clone_github_repo(&r, false);
+                            }
+                            if Self::outline_button(ui, "Code").clicked() {
+                                let _ = open::that(&r.html_url);
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+            });
     }
 
     /// Body of the Git LFS section. This runs on every repaint, so it must only
@@ -5154,6 +5349,45 @@ impl QuickGitApp {
     }
 
     fn ui_hosted_toolbar(&mut self, ui: &mut egui::Ui, kind: &str) {
+        if self.prefs.chromebook_mode && (kind == "issues" || kind == "pulls") {
+            // Match Kotlin: Open / Closed / All chips left, primary "+ New …" right.
+            ui.horizontal(|ui| {
+                for (id, label) in [("open", "Open"), ("closed", "Closed"), ("all", "All")] {
+                    let selected = self.hosted_state == id;
+                    let resp = if selected {
+                        Self::chip_selected(ui, label)
+                    } else {
+                        Self::chip_outline(ui, label)
+                    };
+                    if resp.clicked() {
+                        self.hosted_state = id.into();
+                        self.hosted_page = 1;
+                        match kind {
+                            "issues" => self.load_issues(),
+                            "pulls" => self.load_pulls(),
+                            _ => {}
+                        }
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let new_label = if kind == "issues" {
+                        "+ New issue"
+                    } else {
+                        "+ New PR"
+                    };
+                    if Self::primary_button(ui, new_label).clicked() {
+                        // Focus create form below.
+                        self.status_msg = if kind == "issues" {
+                            "Fill in the title and create an issue below.".into()
+                        } else {
+                            "Fill in the PR form below.".into()
+                        };
+                    }
+                });
+            });
+            return;
+        }
+
         ui.horizontal(|ui| {
             if kind != "actions" && kind != "releases" {
                 for s in ["open", "closed", "all"] {
@@ -5212,47 +5446,103 @@ impl QuickGitApp {
     }
 
     fn ui_issues(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Issues", self.prefs.dark);
+        if !self.prefs.chromebook_mode {
+            Self::page_title(ui, "Issues", self.prefs.dark);
+        }
         self.ui_hosted_toolbar(ui, "issues");
-        ui.separator();
-        ui.collapsing("Create issue", |ui| {
-            ui.label("Title");
-            ui.text_edit_singleline(&mut self.issue_title);
-            ui.label("Body");
-            ui.add(
-                egui::TextEdit::multiline(&mut self.issue_body)
-                    .desired_rows(4)
-                    .desired_width(f32::INFINITY),
-            );
-            if ui.button("Create issue").clicked() {
-                let (Some(o), Some(n), Some(client)) = (
-                    self.gh_owner.clone(),
-                    self.gh_name.clone(),
-                    self.github_client(),
-                ) else {
-                    self.error_msg = "GitHub remote or login required.".into();
-                    return;
-                };
-                if self.issue_title.trim().is_empty() {
-                    self.error_msg = "Issue title required.".into();
-                    return;
-                }
-                match client.create_issue(&o, &n, &self.issue_title, &self.issue_body) {
-                    Ok(issue) => {
-                        self.status_msg = format!("Created issue #{}", issue.number);
-                        self.issue_title.clear();
-                        self.issue_body.clear();
-                        self.error_msg.clear();
-                        self.load_issues();
+        ui.add_space(8.0);
+        if self.prefs.chromebook_mode {
+            ui.collapsing("New issue", |ui| {
+                ui.label("Title");
+                ui.text_edit_singleline(&mut self.issue_title);
+                ui.label("Body");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.issue_body)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                );
+                if Self::primary_button(ui, "Create issue").clicked() {
+                    let (Some(o), Some(n), Some(client)) = (
+                        self.gh_owner.clone(),
+                        self.gh_name.clone(),
+                        self.github_client(),
+                    ) else {
+                        self.error_msg = "GitHub remote or login required.".into();
+                        return;
+                    };
+                    if self.issue_title.trim().is_empty() {
+                        self.error_msg = "Issue title required.".into();
+                        return;
                     }
-                    Err(e) => self.error_msg = e.to_string(),
+                    match client.create_issue(&o, &n, &self.issue_title, &self.issue_body) {
+                        Ok(issue) => {
+                            self.status_msg = format!("Created issue #{}", issue.number);
+                            self.issue_title.clear();
+                            self.issue_body.clear();
+                            self.error_msg.clear();
+                            self.load_issues();
+                        }
+                        Err(e) => self.error_msg = e.to_string(),
+                    }
                 }
+            });
+            ui.add_space(8.0);
+            if self.issues.is_empty() {
+                let empty = match self.hosted_state.as_str() {
+                    "closed" => "No closed issues",
+                    "all" => "No issues",
+                    _ => "No open issues",
+                };
+                ui.label(
+                    egui::RichText::new(empty)
+                        .size(13.0)
+                        .color(crate::ui::theme::current().muted),
+                );
+                return;
             }
-        });
-        ui.separator();
+        } else {
+            ui.separator();
+            ui.collapsing("Create issue", |ui| {
+                ui.label("Title");
+                ui.text_edit_singleline(&mut self.issue_title);
+                ui.label("Body");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.issue_body)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY),
+                );
+                if ui.button("Create issue").clicked() {
+                    let (Some(o), Some(n), Some(client)) = (
+                        self.gh_owner.clone(),
+                        self.gh_name.clone(),
+                        self.github_client(),
+                    ) else {
+                        self.error_msg = "GitHub remote or login required.".into();
+                        return;
+                    };
+                    if self.issue_title.trim().is_empty() {
+                        self.error_msg = "Issue title required.".into();
+                        return;
+                    }
+                    match client.create_issue(&o, &n, &self.issue_title, &self.issue_body) {
+                        Ok(issue) => {
+                            self.status_msg = format!("Created issue #{}", issue.number);
+                            self.issue_title.clear();
+                            self.issue_body.clear();
+                            self.error_msg.clear();
+                            self.load_issues();
+                        }
+                        Err(e) => self.error_msg = e.to_string(),
+                    }
+                }
+            });
+            ui.separator();
+        }
         egui::ScrollArea::vertical().show(ui, |ui| {
             if self.issues.is_empty() {
-                ui.label("(no issues)");
+                if !self.prefs.chromebook_mode {
+                    ui.label("(no issues)");
+                }
                 return;
             }
             for i in self.issues.clone() {
@@ -5361,9 +5651,26 @@ impl QuickGitApp {
     }
 
     fn ui_pulls(&mut self, ui: &mut egui::Ui) {
-        Self::page_title(ui, "Pull requests", self.prefs.dark);
+        if !self.prefs.chromebook_mode {
+            Self::page_title(ui, "Pull requests", self.prefs.dark);
+        }
         self.ui_hosted_toolbar(ui, "pulls");
-        ui.separator();
+        ui.add_space(8.0);
+        if self.prefs.chromebook_mode && self.pulls.is_empty() {
+            let empty = match self.hosted_state.as_str() {
+                "closed" => "No closed pull requests",
+                "all" => "No pull requests",
+                _ => "No open pull requests",
+            };
+            ui.label(
+                egui::RichText::new(empty)
+                    .size(13.0)
+                    .color(crate::ui::theme::current().muted),
+            );
+        }
+        if !self.prefs.chromebook_mode {
+            ui.separator();
+        }
         ui.collapsing("Create pull request", |ui| {
             ui.label("Title");
             ui.text_edit_singleline(&mut self.pr_title);
