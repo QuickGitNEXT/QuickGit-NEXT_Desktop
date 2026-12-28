@@ -120,14 +120,14 @@ pub fn apply(ctx: &egui::Context, p: Palette, dark: bool) {
     v.override_text_color = Some(p.text);
     v.panel_fill = p.bg;
     v.window_fill = p.panel;
-    v.window_stroke = Stroke::new(1.0, p.border);
+    v.window_stroke = Stroke::new(1.0_f32, p.border);
     v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.card;
     v.code_bg_color = p.card;
     v.hyperlink_color = p.accent;
     v.error_fg_color = p.danger;
     v.selection.bg_fill = p.accent.gamma_multiply(0.3);
-    v.selection.stroke = Stroke::new(1.0, p.accent);
+    v.selection.stroke = Stroke::new(1.0_f32, p.accent);
 
     let widgets = &mut v.widgets;
     for (w, fill, edge) in [
@@ -139,7 +139,7 @@ pub fn apply(ctx: &egui::Context, p: Palette, dark: bool) {
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
-        w.bg_stroke = Stroke::new(1.0, edge);
+        w.bg_stroke = Stroke::new(1.0_f32, edge);
         w.fg_stroke.color = p.text;
         w.rounding = egui::Rounding::same(8.0);
     }

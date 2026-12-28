@@ -38,7 +38,7 @@ fn button(ui: &mut egui::Ui, glyph: Glyph, size: f32, icon: f32, hint: &str) -> 
             .circle_filled(rect.center(), size / 2.0, pal.high);
     }
     let r = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(icon));
-    let stroke = Stroke::new(1.5, pal.text);
+    let stroke = Stroke::new(1.5_f32, pal.text);
     match glyph {
         Glyph::Icon(i) => paint_chrome_icon(ui.painter(), r, i, pal.text),
         Glyph::Minimize => {
